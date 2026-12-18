@@ -8,6 +8,9 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Android 13+ 开机自启被后台限制时用通知兜底 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Android 10+ 后台启动 Activity 的官方豁免：用户授予「显示在其他应用上层」后，
+         BOOT_COMPLETED 里才能把 MainActivity 拉到前台（设置页未授权时引导开启） -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- 电视需要触屏支持标识 -->
     <uses-feature
@@ -57,6 +60,18 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <!-- 部分 Amlogic/MTK ROM 快速开机走这个广播 -->
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+            <!-- 兜底触发：部分 ROM 只给白名单应用发 BOOT_COMPLETED（如斐讯 N1 官改固件），
+                 开机后的解锁/存储挂载广播仍会给普通应用；应用内会检查开机窗口并去重 -->
+            <intent-filter>
+                <action android:name="android.intent.action.USER_PRESENT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_MOUNTED" />
+                <data android:scheme="file" />
             </intent-filter>
         </receiver>
     </application>

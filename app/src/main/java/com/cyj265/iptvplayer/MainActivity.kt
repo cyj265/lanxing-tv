@@ -112,6 +112,10 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     private var videoW = 0
     private var videoH = 0
     private var currentSettingsTab = 0
+    /** 恢复备份/初始化时程序化勾选 chkAutoBoot 不应弹出「开机自启授权」引导 */
+    private var suppressAutoBootPrompt = false
+    /** Android 13+ 通知权限每次进程只自动申请一次，避免用户拒绝后 onResume 反复弹 */
+    private var autoBootNotifAsked = false
 
     // 覆盖层自动隐藏：4 秒无操作淡出顶部信息条与底部控制条
     private val overlayHandler = Handler(Looper.getMainLooper())
@@ -216,6 +220,122 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         }
     }
 
+    /** 开机自启进度：上次开机已发起但未被 MainActivity 消费 → 被系统拦截（开机时由 BootReceiver 写入）。 */
+    private fun handleBootIntent(intent: Intent?) {
+        try {
+            if (intent != null && intent.getBooleanExtra(BootReceiver.EXTRA_FROM_BOOT, false)) {
+                BootReceiver.markLaunchConsumed(this)
+                intent.removeExtra(BootReceiver.EXTRA_FROM_BOOT)
+            } else {
+                BootReceiver.consumePendingIfBlocked(this)
+            }
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    /** 刷新「开机自启动」下的状态说明：系统权限是否满足 + 上次开机自启结果。 */
+    private fun refreshAutoBootStatus() {
+        if (!::binding.isInitialized || !::repository.isInitialized) return
+        try {
+            val tv = binding.tvAutoBootStatus
+            if (!repository.autoBoot) {
+                tv.text = "未开启"
+                return
+            }
+            val sdk = Build.VERSION.SDK_INT
+            val overlayOk = sdk < Build.VERSION_CODES.Q || BootReceiver.canDrawOverlays(this)
+            val lines = ArrayList<String>(3)
+            if (overlayOk) {
+                lines += "已开启：开机后自动启动"
+            } else {
+                lines += "未生效：Android 10+ 需允许「显示在其他应用上层」"
+                lines += "点一下「开机自启动」取消再勾选，可查看授权方式"
+            }
+            if (sdk >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                lines += "通知权限未授予：部分盒子无通知中心，仅作兜底提醒"
+            }
+            val lastAt = BootReceiver.bootLastAt(this)
+            val last = BootReceiver.bootLastResult(this)
+            if (lastAt > 0L && !last.isNullOrEmpty()) {
+                lines += "上次开机：$last（${SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(lastAt))}）"
+            }
+            tv.text = lines.joinToString("\n")
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    /** Android 13+ 已开启开机自启但未授通知权限时，启动/回前台补申请一次。 */
+    private fun maybeRequestAutoBootNotifPermission() {
+        if (autoBootNotifAsked || !::repository.isInitialized) return
+        if (Build.VERSION.SDK_INT < 33 || !repository.autoBoot) return
+        try {
+            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                autoBootNotifAsked = true
+                requestNotificationPermissionIfNeeded()
+            }
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    /**
+     * Android 10+ 勾选开机自启但未授权「显示在其他应用上层」时的说明：
+     * 系统会拦截后台启动 Activity，给出系统设置入口、ADB 兜底命令、厂商自启动白名单指引。
+     */
+    private fun showAutoBootGuideDialog() {
+        try {
+            val pkg = packageName
+            val adbCmd = "adb shell appops set $pkg SYSTEM_ALERT_WINDOW allow"
+            themedDialogBuilder()
+                .setTitle("开机自启动需要系统授权")
+                .setMessage(
+                    "Android 10 及以上会拦截后台开机启动，需要允许「显示在其他应用上层」：\n\n" +
+                        "1. 点「去授权」，打开本应用的「显示在其他应用上层 / 悬浮窗」开关；\n" +
+                        "2. 系统没有这个设置页时（部分 Fire TV / 定制盒子），用电脑执行：\n" +
+                        "$adbCmd\n" +
+                        "3. 点「应用详情」，部分盒子需在这里打开「自启动 / 后台运行 / 允许后台弹出界面」；\n" +
+                        "4. 若盒子系统设置里有「开机启动 / 开机直达」，优先在系统设置里选择揽星TV；\n" +
+                        "5. 部分定制盒子（如斐讯 N1 官改固件）会拦截开机广播，本应用已自动尝试用开机后的解锁/存储挂载事件兜底；\n" +
+                        "   若状态显示「未收到开机广播」，可把揽星TV设为系统默认桌面作为最终方案。\n\n" +
+                        "未授权前开机自启动不会生效，授权后回到这里即可。"
+                )
+                .setPositiveButton("去授权") { _, _ -> openOverlayPermissionSettings() }
+                .setNeutralButton("应用详情") { _, _ -> openAppDetailsSettings() }
+                .setNegativeButton("关闭", null)
+                .show()
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    /** 跳「显示在其他应用上层」设置页；系统没有该页面时退回应用详情页。 */
+    private fun openOverlayPermissionSettings() {
+        try {
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+            )
+        } catch (t: Throwable) {
+            Toast.makeText(
+                applicationContext,
+                "系统没有悬浮窗设置页，请按弹窗里的 ADB 命令授权",
+                Toast.LENGTH_LONG
+            ).show()
+            openAppDetailsSettings()
+        }
+    }
+
+    private fun openAppDetailsSettings() {
+        try {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+            )
+        } catch (t: Throwable) {
+            Toast.makeText(applicationContext, "无法打开系统应用详情页", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 清掉开机时的提醒通知（应用已被用户打开）
@@ -224,6 +344,10 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 .cancel(BootReceiver.NOTIFICATION_ID)
         } catch (ignored: Throwable) {
         }
+        // 开机自启：带 from_boot 启动记为成功；用户手动打开且上次 pending 未消费 → 记为被拦截
+        handleBootIntent(intent)
+        // 若两次运行之间发生过新开机但本次开机没有任何广播记录 → 判定被 ROM 拦截
+        BootReceiver.detectMissedBoot(this)
         installCrashHandler()
         try {
             initApp()
@@ -306,6 +430,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         setupSearch()
         setupButtons()
         setupSettingsPanel()
+        refreshAutoBootStatus()
         // 恢复定时关机（如果之前设置了且 App 被重启）
         if (repository.sleepTimerMinutes > 0) {
             startSleepTimer(repository.sleepTimerMinutes)
@@ -392,6 +517,17 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             playback.resumeIfPaused()
         } catch (ignored: Throwable) {
         }
+        // 回到设置页/从系统授权页返回后刷新开机自启状态；Android 13+ 补申请一次通知权限
+        refreshAutoBootStatus()
+        maybeRequestAutoBootNotifPermission()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleBootIntent(intent)
+        BootReceiver.detectMissedBoot(this)
+        refreshAutoBootStatus()
     }
 
     override fun onPause() {
@@ -1543,7 +1679,16 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         binding.chkAutoBoot.isChecked = repository.autoBoot
         binding.chkAutoBoot.setOnCheckedChangeListener { _, checked ->
             repository.autoBoot = checked
-            if (checked) requestNotificationPermissionIfNeeded()
+            if (checked) {
+                requestNotificationPermissionIfNeeded()
+                // Android 10+ 未授悬浮窗权限：说明原因并给出授权入口（恢复备份/初始化时不弹）
+                if (!suppressAutoBootPrompt && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    !BootReceiver.canDrawOverlays(this)
+                ) {
+                    showAutoBootGuideDialog()
+                }
+            }
+            refreshAutoBootStatus()
             Toast.makeText(applicationContext, if (checked) "开机自启动已开启" else "开机自启动已关闭", Toast.LENGTH_SHORT).show()
         }
 
@@ -2113,7 +2258,10 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                         binding.chkCrossCategory.isChecked = repository.crossCategory
                         binding.chkAutoResume.isChecked = repository.autoResume
                         binding.chkAutoHide.isChecked = repository.autoHideOverlay
+                        suppressAutoBootPrompt = true
                         binding.chkAutoBoot.isChecked = repository.autoBoot
+                        suppressAutoBootPrompt = false
+                        refreshAutoBootStatus()
                         updateSleepTimerUI()
                         refreshEpgUrlDisplay()
                         updateEpgEnabledUI()
