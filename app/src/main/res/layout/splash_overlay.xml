@@ -30,7 +30,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
             android:text="揽星TV"
-            android:textColor="@color/splash_text"
+            android:textColor="@color/text_primary"
             android:textSize="42sp"
             android:textStyle="bold"
             android:letterSpacing="0.1" />
@@ -41,7 +41,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="Android TV 播放器"
-            android:textColor="@color/splash_text_dim"
+            android:textColor="@color/text_secondary"
             android:textSize="16sp" />
 
     </LinearLayout>
@@ -58,7 +58,7 @@
         <ProgressBar
             android:layout_width="28dp"
             android:layout_height="28dp"
-            android:indeterminateTint="@color/splash_accent"
+            android:indeterminateTint="@color/accent_soft"
             android:indeterminateTintMode="src_in" />
 
         <TextView
@@ -66,7 +66,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="12dp"
             android:text="正在加载…"
-            android:textColor="@color/splash_text_dim"
+            android:textColor="@color/text_secondary"
             android:textSize="16sp" />
 
     </LinearLayout>

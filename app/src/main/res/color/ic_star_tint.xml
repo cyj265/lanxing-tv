@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 聚焦优先级高于已收藏：保证“已收藏+聚焦”时星标清晰可见 -->
+    <item android:state_focused="true" android:color="@color/focus_ring" />
+    <item android:state_selected="true" android:color="@color/favorite" />
+    <item android:color="@color/text_secondary" />
+</selector>

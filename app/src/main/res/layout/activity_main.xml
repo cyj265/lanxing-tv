@@ -15,7 +15,7 @@
         app:surface_type="surface_view"
         app:resize_mode="fit" />
 
-    <!-- ===== 顶部：当前频道信息（覆盖层） ===== -->
+    <!-- ===== 顶部：当前频道信息（覆盖层，常态 2 行 + 2dp 进度条） ===== -->
     <LinearLayout
         android:id="@+id/nowPlayingBar"
         android:layout_width="match_parent"
@@ -23,11 +23,12 @@
         android:layout_gravity="top"
         android:orientation="vertical"
         android:background="@drawable/bg_top_gradient"
-        android:paddingLeft="20dp"
-        android:paddingRight="20dp"
-        android:paddingTop="14dp"
-        android:paddingBottom="12dp">
+        android:paddingLeft="@dimen/safe_h"
+        android:paddingRight="@dimen/safe_h"
+        android:paddingTop="@dimen/safe_v"
+        android:paddingBottom="8dp">
 
+        <!-- 第 1 行：频道名 20sp + 右侧台号/线路与时间小字 12sp -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -40,55 +41,50 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:textColor="@color/text_primary"
-                android:textSize="22sp"
+                android:textSize="20sp"
                 android:textStyle="bold"
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:shadowColor="#CC000000"
-                android:shadowRadius="3"
-                android:shadowDx="1"
+                android:shadowRadius="2"
                 android:shadowDy="1"
                 android:text="@string/no_channels" />
+
+            <TextView
+                android:id="@+id/tvChannelMeta"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="@dimen/space_3"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="" />
 
             <TextView
                 android:id="@+id/tvClock"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginLeft="12dp"
+                android:layout_marginLeft="@dimen/space_2"
                 android:textColor="@color/text_secondary"
-                android:textSize="14sp"
-                android:gravity="end"
-                android:maxLines="3"
+                android:textSize="12sp"
+                android:maxLines="1"
+                android:ellipsize="end"
                 android:text="" />
         </LinearLayout>
 
+        <!-- 第 2 行：当前节目 · 时间 · 剩余 -->
         <TextView
-            android:id="@+id/tvChannelMeta"
+            android:id="@+id/tvEpgNow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:textColor="@color/text_secondary"
+            android:layout_marginTop="2dp"
+            android:textColor="@color/text_primary"
             android:textSize="13sp"
             android:maxLines="1"
             android:ellipsize="end"
             android:shadowColor="#CC000000"
             android:shadowRadius="2"
-            android:shadowDx="1"
-            android:shadowDy="1"
-            android:text="" />
-
-        <TextView
-            android:id="@+id/tvEpgNow"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:textColor="@color/text_primary"
-            android:textSize="14sp"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:shadowColor="#CC000000"
-            android:shadowRadius="2.5"
-            android:shadowDx="1"
             android:shadowDy="1"
             android:text="@string/no_epg" />
 
@@ -97,141 +93,166 @@
             android:id="@+id/epgProgressBar"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="4dp"
+            android:layout_height="2dp"
             android:layout_marginTop="4dp"
             android:max="100"
             android:progress="0"
             android:progressDrawable="@drawable/bg_epg_progress"
             android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/tvEpgNext"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:textColor="@color/text_secondary"
-            android:textSize="13sp"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:shadowColor="#CC000000"
-            android:shadowRadius="2"
-            android:shadowDx="1"
-            android:shadowDy="1"
-            android:text="" />
     </LinearLayout>
 
     <!-- ===== 左侧：频道列表悬浮层（OK 唤出，默认隐藏） ===== -->
     <LinearLayout
         android:id="@+id/channelPanel"
-        android:layout_width="680dp"
+        android:layout_width="660dp"
         android:layout_height="match_parent"
         android:layout_gravity="left"
         android:orientation="vertical"
-        android:background="@color/bg_overlay_strong"
+        android:background="@drawable/bg_panel_left_gradient"
         android:visibility="gone">
 
-        <!-- 直播源快速切换条（OK 切换） -->
-        <TextView
-            android:id="@+id/tvSourceBar"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:gravity="center_vertical"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp"
-            android:background="@color/bg_item"
-            android:focusable="true"
-            android:clickable="true"
-            android:textColor="@color/accent_soft"
-            android:textSize="14sp"
-            android:singleLine="true"
-            android:ellipsize="end"
-            android:text="" />
-
-        <!-- 工具条：搜索 + 收藏 -->
+        <!-- ===== 列表头部（两层：身份行 + 操作行，合计约 116dp） ===== -->
         <LinearLayout
+            android:id="@+id/listHeader"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:padding="12dp">
-
-            <EditText
-                android:id="@+id/searchInput"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1"
-                android:hint="@string/search_hint"
-                android:singleLine="true"
-                android:background="@drawable/bg_search"
-                android:paddingLeft="14dp"
-                android:paddingRight="14dp"
-                android:textColor="#FFFFFF"
-                android:textStyle="bold"
-                android:shadowColor="#99000000"
-                android:shadowRadius="3"
-                android:textColorHint="@color/text_secondary"
-                android:textSize="15sp"
-                android:imeOptions="actionSearch"
-                android:inputType="text" />
-
-            <!-- 收藏/取消收藏：对当前焦点（或正在播放）的频道生效 -->
-            <ImageButton
-                android:id="@+id/btnFavoriteFocused"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:contentDescription="@string/favorite_toggle"
-                android:background="@drawable/bg_control"
-                android:src="@drawable/ic_star"
-                android:padding="10dp"
-                android:scaleType="centerInside" />
-
-            <!-- 只看收藏：切换列表筛选（文字按钮，和左边的收藏操作区分开） -->
-            <TextView
-                android:id="@+id/btnFavorites"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginLeft="8dp"
-                android:background="@drawable/bg_chip"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:minWidth="96dp"
-                android:paddingLeft="14dp"
-                android:paddingRight="14dp"
-                android:text="@string/favorites_only"
-                android:textColor="@color/text_secondary"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <!-- 常驻设置入口：遥控器没有 MENU 键时也能进设置 -->
-            <TextView
-                android:id="@+id/btnPanelSettings"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:layout_marginLeft="8dp"
-                android:background="@drawable/bg_chip"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:minWidth="72dp"
-                android:paddingLeft="14dp"
-                android:paddingRight="14dp"
-                android:text="@string/settings"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/tvStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:orientation="vertical"
             android:paddingLeft="16dp"
             android:paddingRight="16dp"
-            android:paddingBottom="8dp"
-            android:text="@string/channel_list"
-            android:textColor="@color/text_secondary"
-            android:textSize="13sp" />
+            android:paddingTop="14dp"
+            android:paddingBottom="10dp">
+
+            <!-- 第一层：列表身份（标题 + 实时计数 + 条件源胶囊） -->
+            <LinearLayout
+                android:id="@+id/listHeaderTitleRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="36dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:text="@string/channel_list"
+                    android:textColor="@color/text_primary"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvStatusCount"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginLeft="8dp"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:text=""
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp" />
+
+                <!-- 源胶囊：仅 0 源（去设置添加）或多源（OK/左右切换）时显示；单源 GONE -->
+                <TextView
+                    android:id="@+id/tvSourceBar"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginLeft="12dp"
+                    android:maxWidth="252dp"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="12dp"
+                    android:paddingRight="12dp"
+                    android:background="@drawable/bg_source_capsule"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:textColor="@color/source_capsule_text"
+                    android:textSize="13sp"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:text="" />
+            </LinearLayout>
+
+            <!-- 第二层：操作行（搜索 + 星标 + 只看收藏 + 设置） -->
+            <LinearLayout
+                android:id="@+id/listHeaderTools"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/searchInput"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:hint="@string/search_hint"
+                    android:singleLine="true"
+                    android:background="@drawable/bg_header_search"
+                    android:paddingLeft="12dp"
+                    android:paddingRight="12dp"
+                    android:gravity="center_vertical"
+                    android:drawableStart="@drawable/ic_search"
+                    android:drawablePadding="8dp"
+                    android:drawableTint="@color/text_secondary"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_secondary"
+                    android:textSize="15sp"
+                    android:imeOptions="actionSearch"
+                    android:inputType="text" />
+
+                <!-- 收藏/取消收藏：对当前焦点（或正在播放）的频道生效 -->
+                <ImageButton
+                    android:id="@+id/btnFavoriteFocused"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_marginLeft="8dp"
+                    android:contentDescription="@string/favorite_toggle"
+                    android:background="@drawable/bg_tool_button"
+                    android:src="@drawable/ic_star"
+                    android:tint="@color/ic_star_tint"
+                    android:padding="10dp"
+                    android:scaleType="centerInside" />
+
+                <!-- 只看收藏：切换列表筛选（激活态=强调色浅底+强调色文字） -->
+                <TextView
+                    android:id="@+id/btnFavorites"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginLeft="8dp"
+                    android:background="@drawable/bg_chip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minWidth="92dp"
+                    android:paddingLeft="14dp"
+                    android:paddingRight="14dp"
+                    android:text="@string/favorites_only"
+                    android:textColor="@color/btn_favorites_text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <!-- 常驻设置入口：遥控器没有 MENU 键时也能进设置 -->
+                <TextView
+                    android:id="@+id/btnPanelSettings"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginLeft="8dp"
+                    android:background="@drawable/bg_chip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minWidth="68dp"
+                    android:paddingLeft="14dp"
+                    android:paddingRight="14dp"
+                    android:text="@string/settings"
+                    android:textColor="@color/btn_settings_text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -242,9 +263,12 @@
             <!-- 左侧：分组列表 -->
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/groupList"
-                android:layout_width="140dp"
+                android:layout_width="128dp"
                 android:layout_height="match_parent"
-                android:background="@color/bg_item"
+                android:background="@color/scrim_20"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:clipChildren="false"
                 android:clipToPadding="false" />
 
             <!-- 中间：频道列表 -->
@@ -253,16 +277,21 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
+                android:clipChildren="false"
                 android:clipToPadding="false"
-                android:paddingBottom="8dp" />
+                android:paddingLeft="8dp"
+                android:paddingRight="8dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="12dp" />
 
             <!-- 右侧：节目详情栏 -->
             <LinearLayout
                 android:id="@+id/programInfo"
-                android:layout_width="260dp"
+                android:layout_width="244dp"
                 android:layout_height="match_parent"
                 android:orientation="vertical"
-                android:background="@color/bg_item"
+                android:background="@color/scrim_40"
+                android:clipChildren="false"
                 android:padding="14dp">
 
                 <!-- 频道名 -->
@@ -270,10 +299,8 @@
                     android:id="@+id/tvInfoChannel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textColor="#FFFFFF"
+                    android:textColor="@color/text_primary"
                     android:textStyle="bold"
-                    android:shadowColor="#99000000"
-                    android:shadowRadius="3"
                     android:textSize="16sp"
                     android:maxLines="2"
                     android:ellipsize="end"
@@ -306,7 +333,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:textColor="@color/text_secondary"
+                    android:textColor="@color/accent_soft"
                     android:textSize="12sp"
                     android:maxLines="1"
                     android:ellipsize="end" />
@@ -328,7 +355,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
+                    android:textSize="13sp"
                     android:maxLines="3"
                     android:ellipsize="end"
                     android:lineSpacingExtra="2dp" />
@@ -364,8 +391,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:textColor="@color/text_tertiary"
-                    android:textSize="11sp"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp"
                     android:maxLines="1"
                     android:ellipsize="end" />
             </LinearLayout>
@@ -375,7 +402,7 @@
     <!-- ===== 右侧：设置悬浮层（菜单键唤出：左侧导航 + 右侧详情） ===== -->
     <LinearLayout
         android:id="@+id/settingsPanel"
-        android:layout_width="640dp"
+        android:layout_width="@dimen/settings_panel_width"
         android:layout_height="match_parent"
         android:layout_gravity="right"
         android:orientation="vertical"
@@ -388,12 +415,12 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:paddingLeft="20dp"
-            android:paddingRight="20dp"
-            android:paddingTop="16dp"
-            android:paddingBottom="12dp">
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="8dp">
 
-            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/settings" android:textColor="#FFFFFF" android:textStyle="bold" android:shadowColor="#99000000" android:shadowRadius="3" android:textSize="22sp" />
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/settings" android:textColor="@color/text_primary" android:textStyle="bold" android:textSize="22sp" />
 
             <Button
                 android:id="@+id/btnCloseSettings"
@@ -401,11 +428,9 @@
                 android:layout_height="42dp"
                 android:text="@string/close"
                 android:textSize="14sp"
-                android:backgroundTint="@color/bg_item"
-                android:textColor="#FFFFFF"
-                android:textStyle="bold"
-                android:shadowColor="#99000000"
-                android:shadowRadius="3" />
+                android:backgroundTint="@color/scrim_40"
+                android:textColor="@color/text_primary"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <LinearLayout
@@ -417,9 +442,9 @@
             <!-- 左侧导航列（可滚动：低分辨率盒子上也能到达最下面的「关于/退出」） -->
             <ScrollView
                 android:id="@+id/settingsNavScroll"
-                android:layout_width="160dp"
+                android:layout_width="@dimen/settings_nav_width"
                 android:layout_height="match_parent"
-                android:background="@color/bg_item"
+                android:background="@android:color/transparent"
                 android:fillViewport="true"
                 android:scrollbars="none">
 
@@ -435,12 +460,15 @@
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
                     android:gravity="center_vertical"
-                    android:paddingLeft="20dp"
+                    android:paddingLeft="12dp"
+                    android:drawableStart="@drawable/ic_nav_lineup"
+                    android:drawablePadding="10dp"
+                    android:drawableTint="@color/nav_item_text"
                     android:focusable="true"
                     android:clickable="true"
                     android:background="@drawable/bg_nav_item"
-                    android:text="📺 直播源"
-                    android:textColor="#CCCCCC"
+                    android:text="直播源"
+                    android:textColor="@color/nav_item_text"
                     android:textSize="16sp" />
 
                 <TextView
@@ -448,12 +476,15 @@
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
                     android:gravity="center_vertical"
-                    android:paddingLeft="20dp"
+                    android:paddingLeft="12dp"
+                    android:drawableStart="@drawable/ic_nav_epg"
+                    android:drawablePadding="10dp"
+                    android:drawableTint="@color/nav_item_text"
                     android:focusable="true"
                     android:clickable="true"
                     android:background="@drawable/bg_nav_item"
-                    android:text="📅 节目单"
-                    android:textColor="#CCCCCC"
+                    android:text="节目单"
+                    android:textColor="@color/nav_item_text"
                     android:textSize="16sp" />
 
                 <TextView
@@ -461,12 +492,15 @@
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
                     android:gravity="center_vertical"
-                    android:paddingLeft="20dp"
+                    android:paddingLeft="12dp"
+                    android:drawableStart="@drawable/ic_nav_ratio"
+                    android:drawablePadding="10dp"
+                    android:drawableTint="@color/nav_item_text"
                     android:focusable="true"
                     android:clickable="true"
                     android:background="@drawable/bg_nav_item"
-                    android:text="🔲 画面比例"
-                    android:textColor="#CCCCCC"
+                    android:text="画面比例"
+                    android:textColor="@color/nav_item_text"
                     android:textSize="16sp" />
 
                 <TextView
@@ -474,12 +508,15 @@
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
                     android:gravity="center_vertical"
-                    android:paddingLeft="20dp"
+                    android:paddingLeft="12dp"
+                    android:drawableStart="@drawable/ic_nav_decoder"
+                    android:drawablePadding="10dp"
+                    android:drawableTint="@color/nav_item_text"
                     android:focusable="true"
                     android:clickable="true"
                     android:background="@drawable/bg_nav_item"
-                    android:text="🎬 解码器"
-                    android:textColor="#CCCCCC"
+                    android:text="解码器"
+                    android:textColor="@color/nav_item_text"
                     android:textSize="16sp" />
 
                 <TextView
@@ -487,12 +524,15 @@
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
                     android:gravity="center_vertical"
-                    android:paddingLeft="20dp"
+                    android:paddingLeft="12dp"
+                    android:drawableStart="@drawable/ic_nav_timeout"
+                    android:drawablePadding="10dp"
+                    android:drawableTint="@color/nav_item_text"
                     android:focusable="true"
                     android:clickable="true"
                     android:background="@drawable/bg_nav_item"
-                    android:text="⏱️ 超时换源"
-                    android:textColor="#CCCCCC"
+                    android:text="超时换源"
+                    android:textColor="@color/nav_item_text"
                     android:textSize="16sp" />
 
                 <TextView
@@ -500,12 +540,15 @@
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
                     android:gravity="center_vertical"
-                    android:paddingLeft="20dp"
+                    android:paddingLeft="12dp"
+                    android:drawableStart="@drawable/ic_nav_prefs"
+                    android:drawablePadding="10dp"
+                    android:drawableTint="@color/nav_item_text"
                     android:focusable="true"
                     android:clickable="true"
                     android:background="@drawable/bg_nav_item"
-                    android:text="⚙️ 偏好设置"
-                    android:textColor="#CCCCCC"
+                    android:text="偏好设置"
+                    android:textColor="@color/nav_item_text"
                     android:textSize="16sp" />
 
                 <TextView
@@ -513,12 +556,15 @@
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
                     android:gravity="center_vertical"
-                    android:paddingLeft="20dp"
+                    android:paddingLeft="12dp"
+                    android:drawableStart="@drawable/ic_nav_update"
+                    android:drawablePadding="10dp"
+                    android:drawableTint="@color/nav_item_text"
                     android:focusable="true"
                     android:clickable="true"
                     android:background="@drawable/bg_nav_item"
-                    android:text="🔄 检查更新"
-                    android:textColor="#CCCCCC"
+                    android:text="检查更新"
+                    android:textColor="@color/nav_item_text"
                     android:textSize="16sp" />
 
                 <TextView
@@ -526,12 +572,15 @@
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
                     android:gravity="center_vertical"
-                    android:paddingLeft="20dp"
+                    android:paddingLeft="12dp"
+                    android:drawableStart="@drawable/ic_nav_debug"
+                    android:drawablePadding="10dp"
+                    android:drawableTint="@color/nav_item_text"
                     android:focusable="true"
                     android:clickable="true"
                     android:background="@drawable/bg_nav_item"
-                    android:text="🐛 调试设置"
-                    android:textColor="#CCCCCC"
+                    android:text="调试设置"
+                    android:textColor="@color/nav_item_text"
                     android:textSize="16sp" />
 
                 <TextView
@@ -539,12 +588,15 @@
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
                     android:gravity="center_vertical"
-                    android:paddingLeft="20dp"
+                    android:paddingLeft="12dp"
+                    android:drawableStart="@drawable/ic_nav_backup"
+                    android:drawablePadding="10dp"
+                    android:drawableTint="@color/nav_item_text"
                     android:focusable="true"
                     android:clickable="true"
                     android:background="@drawable/bg_nav_item"
-                    android:text="💾 备份恢复"
-                    android:textColor="#CCCCCC"
+                    android:text="备份恢复"
+                    android:textColor="@color/nav_item_text"
                     android:textSize="16sp" />
 
                 <TextView
@@ -552,12 +604,15 @@
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
                     android:gravity="center_vertical"
-                    android:paddingLeft="20dp"
+                    android:paddingLeft="12dp"
+                    android:drawableStart="@drawable/ic_nav_about"
+                    android:drawablePadding="10dp"
+                    android:drawableTint="@color/nav_item_text"
                     android:focusable="true"
                     android:clickable="true"
                     android:background="@drawable/bg_nav_item"
-                    android:text="ℹ️ 关于"
-                    android:textColor="#CCCCCC"
+                    android:text="关于"
+                    android:textColor="@color/nav_item_text"
                     android:textSize="16sp" />
 
                 <TextView
@@ -565,12 +620,15 @@
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
                     android:gravity="center_vertical"
-                    android:paddingLeft="20dp"
+                    android:paddingLeft="12dp"
+                    android:drawableStart="@drawable/ic_nav_exit"
+                    android:drawablePadding="10dp"
+                    android:drawableTint="@color/nav_item_text"
                     android:focusable="true"
                     android:clickable="true"
                     android:background="@drawable/bg_nav_item"
-                    android:text="🚪 退出"
-                    android:textColor="#CCCCCC"
+                    android:text="退出"
+                    android:textColor="@color/nav_item_text"
                     android:textSize="16sp" />
                 </LinearLayout>
             </ScrollView>
@@ -1301,9 +1359,15 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:maxLines="2"
+                            android:ellipsize="end"
                             android:text="未开启"
                             android:textColor="@color/text_secondary"
-                            android:textSize="12sp" />
+                            android:textSize="13sp" />
 
                         <TextView
                             android:layout_width="match_parent"
@@ -1497,7 +1561,7 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="备份包含直播源、节目单地址、收藏与全部偏好。备份默认保存在应用目录，卸载应用会一并删除；也可以另存到其他位置。"
+                            android:text="备份直播源、节目单、收藏与偏好，默认存在应用目录（卸载会删除），可另存到其他位置。"
                             android:textColor="@color/text_secondary"
                             android:textSize="13sp"
                             android:lineSpacingExtra="3dp" />
@@ -1607,23 +1671,139 @@
             </ScrollView>
         </LinearLayout>
     </LinearLayout>
+
+    <!-- 换台信息卡：左下安全区内，4–5 秒自动消失 -->
+    <LinearLayout
+        android:id="@+id/zapCard"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="@dimen/safe_h"
+        android:layout_marginBottom="@dimen/safe_h"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/bg_zap_card"
+        android:padding="10dp"
+        android:visibility="gone">
+
+        <FrameLayout
+            android:id="@+id/zapLogoContainer"
+            android:layout_width="56dp"
+            android:layout_height="42dp"
+            android:layout_marginRight="12dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/zapLogo"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitCenter"
+                android:visibility="gone"
+                android:contentDescription="@string/channel_logo" />
+
+            <TextView
+                android:id="@+id/zapLogoPlaceholder"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:background="@drawable/bg_logo_placeholder"
+                android:visibility="gone"
+                android:maxLines="1" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/zapChannelName"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxWidth="360dp"
+                android:textColor="@color/text_primary"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:ellipsize="end" />
+
+            <TextView
+                android:id="@+id/zapProgram"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:maxWidth="360dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp"
+                android:maxLines="1"
+                android:ellipsize="end" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 应用内提示胶囊：底部居中、距底 24dp，替代系统 Toast -->
+    <TextView
+        android:id="@+id/tvHint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="@dimen/safe_h"
+        android:maxWidth="640dp"
+        android:background="@drawable/bg_hint_capsule"
+        android:gravity="center"
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
+        android:textColor="@color/text_primary"
+        android:textSize="14sp"
+        android:maxLines="2"
+        android:ellipsize="end"
+        android:visibility="gone"
+        android:focusable="false" />
+
+    <!-- 播放状态胶囊：缓冲/重试/看门狗触发时显示原因与下一步 -->
+    <TextView
+        android:id="@+id/playbackStatus"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="88dp"
+        android:maxWidth="640dp"
+        android:background="@drawable/bg_status_capsule"
+        android:gravity="center"
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
+        android:textColor="@color/text_primary"
+        android:textSize="14sp"
+        android:maxLines="2"
+        android:ellipsize="end"
+        android:visibility="gone"
+        android:focusable="false" />
+
     <!-- 数字选台输入提示：全屏态按数字键后出现，位于画面右上角 -->
     <TextView
         android:id="@+id/tvChannelNumber"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
-        android:layout_marginTop="48dp"
-        android:layout_marginEnd="56dp"
+        android:layout_marginTop="@dimen/safe_h"
+        android:layout_marginEnd="@dimen/safe_h"
         android:background="@drawable/bg_channel_number"
         android:gravity="center"
         android:minWidth="120dp"
-        android:padding="12dp"
-        android:textColor="#FFFFFF"
-        android:textSize="34sp"
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:fontFeatureSettings="tnum"
+        android:textColor="@color/text_primary"
+        android:textSize="@dimen/text_channel_number"
         android:textStyle="bold"
-        android:shadowColor="#CC000000"
-        android:shadowRadius="4"
         android:visibility="gone" />
 
     <!-- 启动图片覆盖层（揽星TV 风格） -->

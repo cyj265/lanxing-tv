@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 间距令牌（4dp 网格） -->
+    <dimen name="space_1">4dp</dimen>
+    <dimen name="space_2">8dp</dimen>
+    <dimen name="space_3">12dp</dimen>
+    <dimen name="space_4">16dp</dimen>
+    <dimen name="space_5">24dp</dimen>
+    <dimen name="space_6">32dp</dimen>
+
+    <!-- 圆角令牌 -->
+    <dimen name="radius_s">4dp</dimen>
+    <dimen name="radius_m">8dp</dimen>
+    <dimen name="radius_l">16dp</dimen>
+
+    <!-- 10 英尺安全区 -->
+    <dimen name="safe_h">24dp</dimen>
+    <dimen name="safe_v">16dp</dimen>
+
+    <!-- 抽屉宽度 -->
+    <dimen name="settings_panel_width">600dp</dimen>
+    <dimen name="settings_nav_width">140dp</dimen>
+
+    <!-- 列表与控件尺寸 -->
+    <dimen name="row_min_height">56dp</dimen>
+    <dimen name="logo_width">48dp</dimen>
+    <dimen name="logo_height">36dp</dimen>
+    <dimen name="index_width">32dp</dimen>
+    <dimen name="control_height">48dp</dimen>
+    <dimen name="focus_stroke">1.5dp</dimen>
+
+    <!-- 字号令牌 -->
+    <dimen name="text_channel_number">40sp</dimen>
+    <dimen name="text_page_title">22sp</dimen>
+    <dimen name="text_row_title">16sp</dimen>
+    <dimen name="text_body">14sp</dimen>
+    <dimen name="text_caption">13sp</dimen>
+    <dimen name="text_small">12sp</dimen>
+</resources>

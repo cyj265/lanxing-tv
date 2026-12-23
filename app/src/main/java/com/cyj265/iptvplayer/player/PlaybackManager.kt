@@ -70,6 +70,8 @@ class PlaybackManager(
         fun onPlaybackError(message: String)
         fun onPlaybackStateChanged(isPlaying: Boolean)
         fun onVideoSizeChanged(width: Int, height: Int)
+        /** 缓冲状态变化：用于 UI 状态胶囊（默认空实现，兼容既有监听者） */
+        fun onPlaybackBuffering(buffering: Boolean) {}
     }
     private var player: ExoPlayer? = null
     private var playerView: PlayerView? = null
@@ -175,6 +177,10 @@ class PlaybackManager(
                 startStallWatcher()
             }
             listener.onPlaybackStateChanged(player?.isPlaying == true)
+            when (playbackState) {
+                Player.STATE_BUFFERING -> listener.onPlaybackBuffering(true)
+                Player.STATE_READY -> listener.onPlaybackBuffering(false)
+            }
         }
         override fun onPlayerError(error: PlaybackException) {
             // 诊断日志：丰富的上下文信息写入 crash.log（设置→调试 可查看，便于真机定位问题）

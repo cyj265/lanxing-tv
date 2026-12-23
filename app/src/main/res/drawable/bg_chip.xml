@@ -1,17 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 遥控器焦点：蓝底 + 亮边，明确标出当前选中项 -->
+    <!-- 激活+焦点：强调色浅底 + 白环，焦点仍然可辨 -->
+    <item android:state_selected="true" android:state_focused="true">
+        <shape android:shape="rectangle">
+            <corners android:radius="8dp" />
+            <solid android:color="@color/accent_fill" />
+            <stroke android:width="1.5dp" android:color="@color/focus_ring" />
+        </shape>
+    </item>
+    <!-- 焦点：白环 + 白填充 -->
     <item android:state_focused="true">
         <shape android:shape="rectangle">
             <corners android:radius="8dp" />
-            <solid android:color="@color/accent_dim" />
-            <stroke android:width="2dp" android:color="@color/accent" />
+            <solid android:color="@color/focus_fill" />
+            <stroke android:width="1.5dp" android:color="@color/focus_ring" />
+        </shape>
+    </item>
+    <!-- 激活：强调色浅填充 -->
+    <item android:state_selected="true">
+        <shape android:shape="rectangle">
+            <corners android:radius="8dp" />
+            <solid android:color="@color/accent_fill" />
         </shape>
     </item>
     <item android:state_pressed="true">
         <shape android:shape="rectangle">
             <corners android:radius="8dp" />
-            <solid android:color="@color/accent_dim" />
+            <solid android:color="@color/bg_item_focused" />
         </shape>
     </item>
     <item>

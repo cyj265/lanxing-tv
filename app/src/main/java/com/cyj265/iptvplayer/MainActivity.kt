@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -45,6 +46,7 @@ import com.cyj265.iptvplayer.databinding.ActivityMainBinding
 import com.cyj265.iptvplayer.player.PlaybackManager
 import com.cyj265.iptvplayer.ui.ChannelAdapter
 import com.cyj265.iptvplayer.ui.EpgListAdapter
+import coil.load
 import com.cyj265.iptvplayer.util.QrCodeUtil
 import org.json.JSONArray
 import org.json.JSONObject
@@ -95,6 +97,10 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     private var autoUpdateCheck: Boolean = true
     private var favorites: MutableSet<String> = HashSet()
     private var showFavoritesOnly = false
+    /** 列表头部加载状态：tvStatus / tvStatusCount 文案与颜色的唯一来源 */
+    private enum class ListLoadState { LOADING, OK, CACHED, ERROR }
+    private var listLoadState = ListLoadState.OK
+    private var listErrorDetail: String? = null
     private var currentChannel: Channel? = null
     /** 频道列表中当前获得焦点的频道（用于"收藏当前焦点频道"） */
     private var lastFocusedChannel: Channel? = null
@@ -127,20 +133,28 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     private val sleepTimerHandler = Handler(Looper.getMainLooper())
     private val sleepTimerRunnable = Runnable {
         // 定时关机时间到：退出 App
-        Toast.makeText(applicationContext, "定时关机时间到，即将退出", Toast.LENGTH_SHORT).show()
+        showHint("定时关机时间到，即将退出")
         sleepTimerHandler.postDelayed({ finishAndRemoveTask() }, 1500)
     }
     private var sleepTimerEndTime: Long = 0
     private var clockTick = 0
+    private val zapHandler = Handler(Looper.getMainLooper())
+    private val zapHideRunnable = Runnable {
+        try { binding.zapCard.visibility = View.GONE } catch (ignored: Throwable) {}
+    }
+    private val hintHandler = Handler(Looper.getMainLooper())
+    private val hintHideRunnable = Runnable {
+        try { binding.tvHint.visibility = View.GONE } catch (ignored: Throwable) {}
+    }
     private val clockRunnable = object : Runnable {
         override fun run() {
             try {
                 val sb = StringBuilder(
-                    SimpleDateFormat("yyyy/MM/dd\nHH:mm:ss", Locale.getDefault()).format(Date())
+                    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
                 )
                 if (repository.showSpeed) {
                     val kbps = playback.bandwidthKbps()
-                    if (kbps > 0) sb.append("\n网速 ").append(kbps / 1000.0).append(" Mbps")
+                    if (kbps > 0) sb.append(" · ").append(kbps / 1000.0).append(" Mbps")
                 }
                 binding.tvClock.text = sb.toString()
                 clockTick++
@@ -176,7 +190,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             if (uri != null) {
                 writeBackupTo(uri)
             } else {
-                Toast.makeText(applicationContext, "未另存到其他位置（备份仍在应用目录）", Toast.LENGTH_SHORT).show()
+                showHint("未另存到其他位置（备份仍在应用目录）")
             }
         }
 
@@ -185,7 +199,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             if (uri != null) {
                 restoreFrom(uri)
             } else {
-                Toast.makeText(applicationContext, "已取消恢复", Toast.LENGTH_SHORT).show()
+                showHint("已取消恢复")
             }
         }
 
@@ -200,7 +214,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             if (apk != null && apk.exists() && canInstallPackages()) {
                 launchInstaller(apk)
             } else if (apk != null && apk.exists()) {
-                Toast.makeText(applicationContext, "还没有开启安装授权，无法更新", Toast.LENGTH_LONG).show()
+                showHint("还没有开启安装授权，无法更新", long = true)
             }
         }
 
@@ -244,17 +258,14 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             }
             val sdk = Build.VERSION.SDK_INT
             val overlayOk = sdk < Build.VERSION_CODES.Q || BootReceiver.canDrawOverlays(this)
-            val lines = ArrayList<String>(3)
-            if (overlayOk) {
-                lines += "已开启：开机后自动启动"
-            } else {
-                lines += "未生效：Android 10+ 需允许「显示在其他应用上层」"
-                lines += "点一下「开机自启动」取消再勾选，可查看授权方式"
-            }
-            if (sdk >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            val lines = ArrayList<String>(2)
+            val notifMissing = sdk >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
                 android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) {
-                lines += "通知权限未授予：部分盒子无通知中心，仅作兜底提醒"
+            if (overlayOk) {
+                lines += if (notifMissing) "已开启（通知权限未授予，仅兜底提醒）· 点此查看说明"
+                else "已生效：开机后自动启动 · 点此查看说明"
+            } else {
+                lines += "未授权：点此查看授权步骤"
             }
             val lastAt = BootReceiver.bootLastAt(this)
             val last = BootReceiver.bootLastResult(this)
@@ -317,11 +328,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
             )
         } catch (t: Throwable) {
-            Toast.makeText(
-                applicationContext,
-                "系统没有悬浮窗设置页，请按弹窗里的 ADB 命令授权",
-                Toast.LENGTH_LONG
-            ).show()
+            showHint("系统没有悬浮窗设置页，请按弹窗里的 ADB 命令授权", long = true)
             openAppDetailsSettings()
         }
     }
@@ -332,7 +339,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
             )
         } catch (t: Throwable) {
-            Toast.makeText(applicationContext, "无法打开系统应用详情页", Toast.LENGTH_LONG).show()
+            showHint("无法打开系统应用详情页", long = true)
         }
     }
 
@@ -395,9 +402,12 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         adapter.setCollapsedGroups(repository.getCollapsedGroups())
         binding.channelList.layoutManager = LinearLayoutManager(this)
         binding.channelList.adapter = adapter
+        // 低端机减负：关闭列表过渡动画，避免焦点移动/筛选时掉帧
+        binding.channelList.itemAnimator = null
         // 第三栏：今日节目单列表
         binding.epgListView.layoutManager = LinearLayoutManager(this)
         binding.epgListView.adapter = epgListAdapter
+        binding.epgListView.itemAnimator = null
         // 双栏模式：右侧纯频道列表（带序号），不显示分组头
         adapter.showGroupHeaders = false
 
@@ -426,6 +436,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         )
         binding.groupList.layoutManager = LinearLayoutManager(this)
         binding.groupList.adapter = groupAdapter
+        binding.groupList.itemAnimator = null
 
         setupSearch()
         setupButtons()
@@ -472,6 +483,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         // 启动时显示覆盖层，随后自动淡出
         showOverlay()
         updateSourceBar()
+        updateListHeader()
         updateSourceStatus()
         updateClockVisibility()
 
@@ -577,11 +589,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             val healthy = com.cyj265.iptvplayer.player.DecoderHealthCheck.isHardwareHevcHealthy()
             Handler(Looper.getMainLooper()).post {
                 if (!healthy && !isFinishing) {
-                    Toast.makeText(
-                        applicationContext,
-                        "检测到硬解解码器异常：如播放黑屏/无声，请重启机顶盒",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    showHint("检测到硬解解码器异常：如播放黑屏/无声，请重启机顶盒", long = true)
                 }
             }
         }.start()
@@ -601,11 +609,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         prefs.edit().putBoolean("crash_prompted", true).apply()
         val brief = log.lineSequence().take(6).joinToString("\n")
         runOnUiThread {
-            Toast.makeText(
-                applicationContext,
-                "运行日志（可在 设置-调试 中导出）：\n$brief",
-                Toast.LENGTH_LONG
-            ).show()
+            showHint("运行日志（可在 设置-调试 中导出）：\n$brief", long = true)
         }
     }
 
@@ -686,6 +690,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
 
     private fun showChannelPanel() {
         overlayHandler.removeCallbacks(overlayHideRunnable)
+        // 面板打开时隐藏顶部信息条与换台卡，避免通透底板上文字重叠
+        binding.nowPlayingBar.visibility = View.GONE
+        binding.zapCard.visibility = View.GONE
         binding.settingsPanel.visibility = View.GONE
         binding.channelPanel.visibility = View.VISIBLE
         binding.channelPanel.alpha = 0f
@@ -747,6 +754,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
 
     private fun showSettingsPanel() {
         overlayHandler.removeCallbacks(overlayHideRunnable)
+        // 设置抽屉打开时隐藏顶部信息条，避免左侧透明区域文字重叠
+        binding.nowPlayingBar.visibility = View.GONE
+        binding.zapCard.visibility = View.GONE
         binding.channelPanel.visibility = View.GONE
         binding.settingsPanel.visibility = View.VISIBLE
         binding.settingsPanel.alpha = 0f
@@ -789,9 +799,8 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         binding.btnPanelSettings.setOnClickListener { showSettingsPanel() }
         binding.btnFavorites.setOnClickListener {
             showFavoritesOnly = !showFavoritesOnly
+            binding.btnFavorites.isSelected = showFavoritesOnly
             applyFilter()
-            binding.tvStatus.text =
-                if (showFavoritesOnly) getString(R.string.favorites) else getString(R.string.channel_list)
             updateFavoriteIcon()
         }
         // 频道列表工具条：对当前焦点频道（无焦点时为正在播放频道）收藏/取消收藏
@@ -804,7 +813,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     private fun switchToNextLine() {
         val switched = playback.switchToNextLine()
         if (!switched) {
-            Toast.makeText(applicationContext, "当前频道只有 1 条线路", Toast.LENGTH_SHORT).show()
+            showHint("当前频道只有 1 条线路")
             return
         }
         updateNowPlaying()
@@ -814,7 +823,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     private fun switchToPrevLine() {
         val switched = playback.switchToPrevLine()
         if (!switched) {
-            Toast.makeText(applicationContext, "当前频道只有 1 条线路", Toast.LENGTH_SHORT).show()
+            showHint("当前频道只有 1 条线路")
             return
         }
         updateNowPlaying()
@@ -868,25 +877,25 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                     isClickable = true
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     if (i == active) {
-                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.accent))
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.accent_soft))
                         setTypeface(typeface, Typeface.BOLD)
-                        setBackgroundColor(0x2FFFFFFF.toInt())
+                        setBackgroundResource(R.drawable.bg_nav_item_selected)
                     } else {
                         setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
                     }
-                    // 焦点样式：亮蓝背景 + 白字加粗（和频道列表统一）
+                    // 焦点样式：白环 + 白字加粗（统一焦点语言）
                     onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
                         if (focused) {
-                            setBackgroundColor(0xFF4C9DFF.toInt())
+                            setBackgroundResource(R.drawable.bg_item_focused)
                             setTextColor(0xFFFFFFFF.toInt())
                             setTypeface(typeface, Typeface.BOLD)
                         } else {
                             if (i == active) {
-                                setBackgroundColor(0x2FFFFFFF.toInt())
-                                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.accent))
+                                setBackgroundResource(R.drawable.bg_nav_item_selected)
+                                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.accent_soft))
                                 setTypeface(typeface, Typeface.BOLD)
                             } else {
-                                setBackgroundColor(0x00000000)
+                                setBackgroundResource(0)
                                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
                                 setTypeface(typeface, Typeface.NORMAL)
                             }
@@ -900,11 +909,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                         adapter.setSelected(null)
                         refreshSourceUI()
                         reloadPlaylist(true)
-                        Toast.makeText(
-                            applicationContext,
-                            getString(R.string.switch_source) + "：源 " + (i + 1),
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        showHint(getString(R.string.switch_source) + "：源 " + (i + 1))
                     }
                 }
                 // 长按删除（遥控器长按 OK 键）
@@ -925,9 +930,15 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     }
 
     private fun switchToNextSource() {
+        val sources = repository.getSources()
+        // 0 源：直接进设置添加；单源时源胶囊已隐藏，不再触发重载
+        if (sources.size <= 1) {
+            if (sources.isEmpty()) showSettingsPanel()
+            return
+        }
         val next = repository.switchToNextSource()
         if (next == null) {
-            Toast.makeText(applicationContext, "未配置直播源，请在设置中添加", Toast.LENGTH_SHORT).show()
+            showHint("未配置直播源，请在设置中添加")
             return
         }
         currentChannel = null
@@ -935,17 +946,13 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         updateSourceBar()
         updateSourceStatus()
         reloadPlaylist(true)
-        Toast.makeText(
-            applicationContext,
-            getString(R.string.switch_source) + "：" + sourceLabel(next),
-            Toast.LENGTH_SHORT
-        ).show()
+        showHint(getString(R.string.switch_source) + "：" + sourceLabel(next))
     }
 
     private fun switchToPrevSource() {
         val prev = repository.switchToPrevSource()
         if (prev == null) {
-            Toast.makeText(applicationContext, "未配置直播源，请在设置中添加", Toast.LENGTH_SHORT).show()
+            showHint("未配置直播源，请在设置中添加")
             return
         }
         currentChannel = null
@@ -953,20 +960,18 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         updateSourceBar()
         updateSourceStatus()
         reloadPlaylist(true)
-        Toast.makeText(
-            applicationContext,
-            getString(R.string.switch_source) + "：" + sourceLabel(prev),
-            Toast.LENGTH_SHORT
-        ).show()
+        showHint(getString(R.string.switch_source) + "：" + sourceLabel(prev))
     }
 
     private fun updateSourceBar() {
         val sources = repository.getSources()
+        // 单源不显示胶囊（释放标题行宽度）；0 源给出“去设置添加”入口；多源才允许切换
+        binding.tvSourceBar.visibility = if (sources.size == 1) View.GONE else View.VISIBLE
         binding.tvSourceBar.text = if (sources.isEmpty()) {
-            getString(R.string.nav_source) + "：未配置（OK 进设置添加）"
+            "未配置 · 去设置添加"
         } else {
             "直播源 " + (repository.activeSourceIndex + 1) + "/" + sources.size +
-                " · " + sourceLabel(repository.getActiveSource() ?: "") + "  ·  OK 切换"
+                " · " + sourceLabel(repository.getActiveSource() ?: "") + " · OK 切换"
         }
     }
 
@@ -1032,11 +1037,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 updateSourceOptions()
                 reloadPlaylist(true)
                 loadEpgIfConfigured()
-                Toast.makeText(
-                    applicationContext,
-                    "手机已保存 " + sources.size + " 个直播源，正在刷新…",
-                    Toast.LENGTH_LONG
-                ).show()
+                showHint("手机已保存 " + sources.size + " 个直播源，正在刷新…", long = true)
             } catch (ignored: Throwable) {
             }
         }
@@ -1082,7 +1083,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     private fun addSourceFromText(text: String) {
         val urls = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
         if (urls.isEmpty()) {
-            Toast.makeText(applicationContext, "请输入有效的 URL", Toast.LENGTH_SHORT).show()
+            showHint("请输入有效的 URL")
             return
         }
         urls.forEach { repository.addSource(it) }
@@ -1090,7 +1091,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         refreshSettingsSourceInput()
         updateSourceOptions()
         reloadPlaylist(true)
-        Toast.makeText(applicationContext, "已添加 ${urls.size} 个直播源", Toast.LENGTH_SHORT).show()
+        showHint("已添加 ${urls.size} 个直播源")
     }
 
     /** 弹出节目单地址编辑对话框 */
@@ -1115,9 +1116,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 refreshSettingsSourceInput()
                 if (urls.isNotEmpty()) {
                     loadEpgIfConfigured()
-                    Toast.makeText(applicationContext, "节目单已保存，正在加载...", Toast.LENGTH_SHORT).show()
+                    showHint("节目单已保存，正在加载...")
                 } else {
-                    Toast.makeText(applicationContext, "已清除节目单地址", Toast.LENGTH_SHORT).show()
+                    showHint("已清除节目单地址")
                 }
             }
             .setNegativeButton("取消", null)
@@ -1143,7 +1144,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         // 清除缓存
         binding.btnClearEpgCache.setOnClickListener {
             repository.clearEpgCache()
-            Toast.makeText(applicationContext, "节目单缓存已清除", Toast.LENGTH_SHORT).show()
+            showHint("节目单缓存已清除")
         }
     }
 
@@ -1165,7 +1166,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     private fun setEpgRefreshHours(hours: Int) {
         repository.epgRefreshHours = hours
         updateEpgRefreshUI()
-        Toast.makeText(applicationContext, "节目单刷新频率：${if (hours >= 24) "每天" else "每${hours}小时"}", Toast.LENGTH_SHORT).show()
+        showHint("节目单刷新频率：${if (hours >= 24) "每天" else "每${hours}小时"}")
     }
 
     private fun updateEpgRefreshUI() {
@@ -1188,12 +1189,12 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     private fun showScanDialog() {
         val ip = localIpAddress()
         if (ip == null) {
-            Toast.makeText(applicationContext, R.string.scan_no_wifi, Toast.LENGTH_LONG).show()
+            showHint(getString(R.string.scan_no_wifi), long = true)
             return
         }
         val server = remoteServer
         if (server == null) {
-            Toast.makeText(applicationContext, R.string.scan_server_off, Toast.LENGTH_LONG).show()
+            showHint(getString(R.string.scan_server_off), long = true)
             return
         }
         val url = "http://$ip:19090/?k=${lanToken()}"
@@ -1302,11 +1303,11 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                             val navIndex = settingsNavs().indexOf(view)
                             if (navIndex == currentSettingsTab) {
                                 view.setBackgroundResource(R.drawable.bg_nav_item_selected)
-                                view.setTextColor(Color.WHITE)
+                                view.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.accent_soft))
                                 view.setTypeface(view.typeface, Typeface.BOLD)
                             } else {
-                                view.setBackgroundResource(R.drawable.bg_nav_item)
-                                view.setTextColor(0xFFCCCCCC.toInt())
+                                view.setBackgroundResource(0)
+                                view.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
                                 view.setTypeface(view.typeface, Typeface.NORMAL)
                             }
                         }
@@ -1389,12 +1390,12 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         navs.forEachIndexed { i, n ->
             if (i == index) {
                 n.setBackgroundResource(R.drawable.bg_nav_item_selected)
-                (n as android.widget.TextView).setTextColor(Color.WHITE)
+                (n as android.widget.TextView).setTextColor(ContextCompat.getColor(this, R.color.accent_soft))
                 (n as android.widget.TextView).setTypeface((n as android.widget.TextView).typeface, Typeface.BOLD)
             } else {
                 (n as android.widget.TextView).setTypeface((n as android.widget.TextView).typeface, Typeface.NORMAL)
                 n.setBackgroundResource(0)
-                (n as android.widget.TextView).setTextColor(0xFFCCCCCC.toInt())
+                (n as android.widget.TextView).setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
             }
         }
         // 默认不抢焦点：焦点保持在导航列（上下键可在各分区间切换）；
@@ -1524,22 +1525,18 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             try {
                 openDocument.launch(arrayOf("*/*"))
             } catch (e: Exception) {
-                Toast.makeText(
-                    applicationContext,
-                    "无法打开文件选择器（系统无文件管理），请改用播放列表 URL 加载",
-                    Toast.LENGTH_LONG
-                ).show()
+                showHint("无法打开文件选择器（系统无文件管理），请改用播放列表 URL 加载", long = true)
             }
         }
         binding.btnRefreshSource.setOnClickListener {
             val url = repository.getActiveSource()
             if (url.isNullOrEmpty()) {
-                Toast.makeText(applicationContext, "未配置直播源", Toast.LENGTH_SHORT).show()
+                showHint("未配置直播源")
             } else {
                 currentChannel = null
                 adapter.setSelected(null)
                 reloadPlaylist(true)
-                Toast.makeText(applicationContext, "正在刷新当前源...", Toast.LENGTH_SHORT).show()
+                showHint("正在刷新当前源...")
             }
         }
 
@@ -1549,7 +1546,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         binding.btnCheckAllSources.setOnClickListener {
             val sources = repository.getSources()
             if (sources.isEmpty()) {
-                Toast.makeText(applicationContext, "暂无直播源", Toast.LENGTH_SHORT).show()
+                showHint("暂无直播源")
                 return@setOnClickListener
             }
             binding.btnCheckAllSources.text = "检测中..."
@@ -1574,13 +1571,13 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                                 adapter.setSelected(null)
                                 refreshSourceUI()
                                 reloadPlaylist(true)
-                                Toast.makeText(applicationContext, "已自动切换到最快源（源${fastestIdx + 1}）", Toast.LENGTH_SHORT).show()
+                                showHint("已自动切换到最快源（源${fastestIdx + 1}）")
                             } else {
-                                Toast.makeText(applicationContext, "测速完成，当前已是最快源", Toast.LENGTH_SHORT).show()
+                                showHint("测速完成，当前已是最快源")
                             }
                         } else {
                             val available = results.count { it.available }
-                            Toast.makeText(applicationContext, "测速完成：${available}/${results.size} 个源可用", Toast.LENGTH_SHORT).show()
+                            showHint("测速完成：${available}/${results.size} 个源可用")
                         }
                     }
                 }
@@ -1592,7 +1589,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         binding.tvAutoSelectFastest.setOnClickListener {
             repository.autoSelectFastest = !repository.autoSelectFastest
             updateAutoSelectFastestUI()
-            Toast.makeText(applicationContext, if (repository.autoSelectFastest) "已开启自动优选" else "已关闭自动优选", Toast.LENGTH_SHORT).show()
+            showHint(if (repository.autoSelectFastest) "已开启自动优选" else "已关闭自动优选")
         }
         binding.tvCurrentSource.setOnClickListener {
             switchToNextSource()
@@ -1614,7 +1611,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             refreshFavoriteMarks()
             updateFavoriteIcon()
             updateFavCount()
-            Toast.makeText(applicationContext, R.string.cleared, Toast.LENGTH_SHORT).show()
+            showHint(getString(R.string.cleared))
         }
 
         // 直播源切换列表（多播放列表）
@@ -1668,14 +1665,15 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             updateSleepTimerUI()
             if (next > 0) {
                 startSleepTimer(next)
-                Toast.makeText(applicationContext, "${next}分钟后自动关机", Toast.LENGTH_SHORT).show()
+                showHint("${next}分钟后自动关机")
             } else {
                 cancelSleepTimer()
-                Toast.makeText(applicationContext, "定时关机已取消", Toast.LENGTH_SHORT).show()
+                showHint("定时关机已取消")
             }
         }
 
         // 开机自启动
+        binding.tvAutoBootStatus.setOnClickListener { showAutoBootGuideDialog() }
         binding.chkAutoBoot.isChecked = repository.autoBoot
         binding.chkAutoBoot.setOnCheckedChangeListener { _, checked ->
             repository.autoBoot = checked
@@ -1689,7 +1687,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 }
             }
             refreshAutoBootStatus()
-            Toast.makeText(applicationContext, if (checked) "开机自启动已开启" else "开机自启动已关闭", Toast.LENGTH_SHORT).show()
+            showHint(if (checked) "开机自启动已开启" else "开机自启动已关闭")
         }
 
         setupAspectRatioOptions()
@@ -1727,7 +1725,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             crashFile().delete()
             rememberGroupPrefs().edit().putBoolean("crash_prompted", false).apply()
             binding.tvCrashLog.text = "无"
-            Toast.makeText(applicationContext, R.string.cleared_crash_log, Toast.LENGTH_SHORT).show()
+            showHint(getString(R.string.cleared_crash_log))
         }
 
         // 退出
@@ -1807,7 +1805,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         adapter.setSelected(null)
         refreshSourceUI()
         if (sources.isNotEmpty()) reloadPlaylist(true)
-        Toast.makeText(applicationContext, "已删除直播源", Toast.LENGTH_SHORT).show()
+        showHint("已删除直播源")
     }
 
 
@@ -1872,7 +1870,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
 
     private fun launchCrashExport() {
         if (!crashFile().exists()) {
-            Toast.makeText(applicationContext, R.string.export_empty, Toast.LENGTH_SHORT).show()
+            showHint(getString(R.string.export_empty))
             return
         }
         val name = "app-log-" +
@@ -1883,7 +1881,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             // TV 设备无文件管理器，降级到直接写入应用外部目录
             exportCrashLogToExternal(name)
         } catch (e: Exception) {
-            Toast.makeText(applicationContext, "无法打开保存窗口：${e.message}", Toast.LENGTH_LONG).show()
+            showHint("无法打开保存窗口：${e.message}", long = true)
         }
     }
 
@@ -1893,9 +1891,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             val dir = getExternalFilesDir(null) ?: filesDir
             val outFile = java.io.File(dir, name)
             crashFile().copyTo(outFile, overwrite = true)
-            Toast.makeText(applicationContext, "已导出到：${outFile.absolutePath}", Toast.LENGTH_LONG).show()
+            showHint("已导出到：${outFile.absolutePath}", long = true)
         } catch (e: Exception) {
-            Toast.makeText(applicationContext, "导出失败：${e.message}", Toast.LENGTH_LONG).show()
+            showHint("导出失败：${e.message}", long = true)
         }
     }
 
@@ -1905,15 +1903,15 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             if (!f.exists()) return
             val os = contentResolver.openOutputStream(uri)
             if (os == null) {
-                Toast.makeText(applicationContext, "无法写入目标位置，请重试或选择其他位置", Toast.LENGTH_LONG).show()
+                showHint("无法写入目标位置，请重试或选择其他位置", long = true)
                 return
             }
             os.use { out ->
                 out.write(f.readBytes())
             }
-            Toast.makeText(applicationContext, R.string.exported, Toast.LENGTH_SHORT).show()
+            showHint(getString(R.string.exported))
         } catch (e: Exception) {
-            Toast.makeText(applicationContext, "导出失败：${e.message}", Toast.LENGTH_LONG).show()
+            showHint("导出失败：${e.message}", long = true)
         }
     }
 
@@ -1980,9 +1978,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 try {
                     createBackupDoc.launch(name)
                 } catch (e: ActivityNotFoundException) {
-                    Toast.makeText(applicationContext, "此设备没有可用的文件选择器，备份仍在应用目录", Toast.LENGTH_LONG).show()
+                    showHint("此设备没有可用的文件选择器，备份仍在应用目录", long = true)
                 } catch (e: Exception) {
-                    Toast.makeText(applicationContext, "无法打开保存窗口：${e.message}", Toast.LENGTH_LONG).show()
+                    showHint("无法打开保存窗口：${e.message}", long = true)
                 }
             }
             .show()
@@ -2005,11 +2003,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 outFile.delete()
             }
         }
-        Toast.makeText(
-            applicationContext,
-            getString(R.string.backup_failed, lastError?.message ?: "未知错误"),
-            Toast.LENGTH_LONG
-        ).show()
+        showHint(getString(R.string.backup_failed, lastError?.message ?: "未知错误"), long = true)
         return null
     }
 
@@ -2017,13 +2011,13 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         try {
             val os = contentResolver.openOutputStream(uri)
             if (os == null) {
-                Toast.makeText(applicationContext, "无法写入目标位置，请重试或选择其他位置", Toast.LENGTH_LONG).show()
+                showHint("无法写入目标位置，请重试或选择其他位置", long = true)
                 return
             }
             os.use { out -> out.write(buildBackupJson().toString(2).toByteArray(Charsets.UTF_8)) }
-            Toast.makeText(applicationContext, "已另存到所选位置", Toast.LENGTH_SHORT).show()
+            showHint("已另存到所选位置")
         } catch (e: Exception) {
-            Toast.makeText(applicationContext, getString(R.string.backup_failed, e.message ?: "未知错误"), Toast.LENGTH_LONG).show()
+            showHint(getString(R.string.backup_failed, e.message ?: "未知错误"), long = true)
         }
     }
 
@@ -2105,7 +2099,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         try {
             openRestoreDoc.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
         } catch (e: ActivityNotFoundException) {
-            Toast.makeText(applicationContext, emptyHint, Toast.LENGTH_LONG).show()
+            showHint(emptyHint, long = true)
         }
     }
 
@@ -2115,16 +2109,14 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 val text = f.readText(Charsets.UTF_8)
                 if (text.isBlank()) {
                     runOnUiThread {
-                        Toast.makeText(applicationContext, "这份备份是空文件，请重新点「备份配置」", Toast.LENGTH_LONG).show()
+                        showHint("这份备份是空文件，请重新点「备份配置」", long = true)
                     }
                     return@Thread
                 }
                 runOnUiThread { restoreFromJson(text) }
             } catch (e: Exception) {
                 runOnUiThread {
-                    Toast.makeText(applicationContext,
-                        getString(R.string.restore_failed, e.message ?: "未知错误"),
-                        Toast.LENGTH_LONG).show()
+                    showHint(getString(R.string.restore_failed, e.message ?: "未知错误"), long = true)
                 }
             }
         }.start()
@@ -2136,16 +2128,14 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             try {
                 val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 if (bytes == null) {
-                    runOnUiThread { Toast.makeText(applicationContext, R.string.restore_invalid, Toast.LENGTH_LONG).show() }
+                    runOnUiThread { showHint(getString(R.string.restore_invalid), long = true) }
                     return@Thread
                 }
                 val text = String(bytes, Charsets.UTF_8)
                 runOnUiThread { restoreFromJson(text) }
             } catch (e: Exception) {
                 runOnUiThread {
-                    Toast.makeText(applicationContext,
-                        getString(R.string.restore_failed, e.message ?: "未知错误"),
-                        Toast.LENGTH_LONG).show()
+                    showHint(getString(R.string.restore_failed, e.message ?: "未知错误"), long = true)
                 }
             }
         }.start()
@@ -2157,7 +2147,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             try {
                 val json = JSONObject(text)
                 if (json.optString("app") != "lanxing-tv") {
-                    runOnUiThread { Toast.makeText(applicationContext, R.string.restore_invalid, Toast.LENGTH_LONG).show() }
+                    runOnUiThread { showHint(getString(R.string.restore_invalid), long = true) }
                     return@Thread
                 }
 
@@ -2270,14 +2260,14 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                         adapter.setSelected(null)
                         reloadPlaylist(true)
                         loadEpgIfConfigured()
-                        Toast.makeText(applicationContext, R.string.restore_done, Toast.LENGTH_LONG).show()
+                        showHint(getString(R.string.restore_done), long = true)
                     } catch (e: Throwable) {
-                        Toast.makeText(applicationContext, getString(R.string.restore_failed, e.message ?: "未知错误"), Toast.LENGTH_LONG).show()
+                        showHint(getString(R.string.restore_failed, e.message ?: "未知错误"), long = true)
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    Toast.makeText(applicationContext, getString(R.string.restore_failed, e.message ?: "未知错误"), Toast.LENGTH_LONG).show()
+                    showHint(getString(R.string.restore_failed, e.message ?: "未知错误"), long = true)
                 }
             }
         }.start()
@@ -2294,7 +2284,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         repository.switchTimeoutSec = next
         playback.setSourceTimeoutMs(next * 1000L)
         updateTimeoutSelection()
-        Toast.makeText(applicationContext, getString(R.string.switch_timeout) + "：" + next + " 秒", Toast.LENGTH_SHORT).show()
+        showHint(getString(R.string.switch_timeout) + "：" + next + " 秒")
     }
 
     private fun updateTimeoutSelection() {
@@ -2311,7 +2301,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 view.paint.isFakeBoldText = true
             } else {
                 view.setBackgroundColor(0x00000000)
-                view.setTextColor(0xFFCCCCCC.toInt())
+                view.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
                 view.paint.isFakeBoldText = false
             }
         }
@@ -2329,7 +2319,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 repository.switchTimeoutSec = sec
                 playback.setSourceTimeoutMs(sec * 1000L)
                 updateTimeoutSelection()
-                Toast.makeText(applicationContext, "换源超时：$sec 秒", Toast.LENGTH_SHORT).show()
+                showHint("换源超时：$sec 秒")
             }
         }
     }
@@ -2485,9 +2475,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                                 } catch (ignored: Throwable) {
                                 }
                                 updateDownloadProxyLabel()
-                                Toast.makeText(
-                                    applicationContext, "下载线路已切换", Toast.LENGTH_SHORT
-                                ).show()
+                                showHint("下载线路已切换")
                                 chooser.dismiss()
                             }
                         }.also { listLayout.addView(it) }
@@ -2767,7 +2755,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             }
             launchInstaller(apk)
         } catch (e: Exception) {
-            Toast.makeText(applicationContext, "无法打开安装器：${e.message}", Toast.LENGTH_LONG).show()
+            showHint("无法打开安装器：${e.message}", long = true)
         }
     }
 
@@ -2802,13 +2790,13 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                             )
                         )
                     } catch (e: Exception) {
-                        Toast.makeText(applicationContext, "无法打开授权页面：${e.message}", Toast.LENGTH_LONG).show()
+                        showHint("无法打开授权页面：${e.message}", long = true)
                     }
                 }
                 .setNegativeButton("取消", null)
                 .show()
         } catch (e: Exception) {
-            Toast.makeText(applicationContext, "无法弹出授权提示：${e.message}", Toast.LENGTH_LONG).show()
+            showHint("无法弹出授权提示：${e.message}", long = true)
         }
     }
 
@@ -2821,7 +2809,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             }
             startActivity(intent)
         } catch (e: Exception) {
-            Toast.makeText(applicationContext, "无法打开安装器：${e.message}", Toast.LENGTH_LONG).show()
+            showHint("无法打开安装器：${e.message}", long = true)
         }
     }
 
@@ -2853,7 +2841,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 view.paint.isFakeBoldText = true
             } else {
                 view.setBackgroundColor(0x00000000)
-                view.setTextColor(0xFFCCCCCC.toInt())
+                view.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
                 view.paint.isFakeBoldText = false
             }
         }
@@ -2870,7 +2858,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             view.setOnClickListener {
                 playback.applyDecoderMode(key)
                 updateDecoderSelection()
-                Toast.makeText(applicationContext, getString(R.string.decoder_mode) + "：" + labelForMode(key), Toast.LENGTH_SHORT).show()
+                showHint(getString(R.string.decoder_mode) + "：" + labelForMode(key))
             }
         }
     }
@@ -2898,7 +2886,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 view.paint.isFakeBoldText = true
             } else {
                 view.setBackgroundColor(0x00000000)
-                view.setTextColor(0xFFCCCCCC.toInt())
+                view.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
                 view.paint.isFakeBoldText = false
             }
         }
@@ -2923,7 +2911,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                     "fill" -> "填充"
                     else -> "适应"
                 }
-                Toast.makeText(applicationContext, "画面比例：$label", Toast.LENGTH_SHORT).show()
+                showHint("画面比例：$label")
             }
         }
     }
@@ -2932,10 +2920,18 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
 
 
     private fun reloadPlaylist(forceRefresh: Boolean = false) {
+        listLoadState = ListLoadState.LOADING
+        listErrorDetail = null
+        updateListHeader()
         val url = repository.getActiveSource()
         if (url.isNullOrEmpty()) {
             val cached = repository.loadLocalChannels()
-            if (!cached.isNullOrEmpty()) onChannelsLoaded(cached)
+            if (!cached.isNullOrEmpty()) {
+                onChannelsLoaded(cached)
+            } else {
+                listLoadState = ListLoadState.OK
+                updateListHeader()
+            }
             return
         }
         // ★ v1.13.1：直播源缓存 24 小时内直接使用（频道列表相对稳定，无需每次启动重新下载）。
@@ -2964,7 +2960,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                             try {
                                 refreshEpgUrlDisplay()
                                 loadEpgIfConfigured()
-                                Toast.makeText(applicationContext, "已从播放列表自动识别节目单地址", Toast.LENGTH_SHORT).show()
+                                showHint("已从播放列表自动识别节目单地址")
                             } catch (ignored: Throwable) {}
                         }
                     }
@@ -2976,8 +2972,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                     try {
                         onChannelsLoaded(channels)
                     } catch (e: Throwable) {
-                        binding.tvStatus.text =
-                            getString(R.string.load_failed) + "：" + (e.message ?: "列表渲染失败")
+                        listLoadState = ListLoadState.ERROR
+                        listErrorDetail = e.message ?: "列表渲染失败"
+                        updateListHeader()
                     }
                 }
             } catch (e: Throwable) {
@@ -2987,14 +2984,18 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                     try {
                         if (!cached.isNullOrEmpty()) {
                             onChannelsLoaded(cached)
-                            binding.tvStatus.text = getString(R.string.load_failed) + "（已用缓存）"
+                            listLoadState = ListLoadState.CACHED
+                            updateListHeader()
                         } else {
-                            binding.tvStatus.text = getString(R.string.load_failed) + "：" + detail
-                            Toast.makeText(applicationContext, R.string.load_failed, Toast.LENGTH_SHORT).show()
+                            listLoadState = ListLoadState.ERROR
+                            listErrorDetail = detail
+                            updateListHeader()
+                            showHint(getString(R.string.load_failed))
                         }
                     } catch (e2: Throwable) {
-                        binding.tvStatus.text =
-                            getString(R.string.load_failed) + "：" + (e2.message ?: "未知错误")
+                        listLoadState = ListLoadState.ERROR
+                        listErrorDetail = e2.message ?: "未知错误"
+                        updateListHeader()
                     }
                 }
             }
@@ -3003,7 +3004,8 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
 
     private fun onChannelsLoaded(channels: List<Channel>) {
         allChannels = channels
-        binding.tvStatus.text = getString(R.string.channel_list) + " · " + channels.size + " 个频道"
+        listLoadState = ListLoadState.OK
+        listErrorDetail = null
         // 更新左侧分组列表
         val groupSet = LinkedHashSet<String?>()
         groupSet.add(null)  // 全部
@@ -3055,7 +3057,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                     }
                 }
                 if (channels.isEmpty()) {
-                    runOnUiThread { Toast.makeText(applicationContext, R.string.no_channels, Toast.LENGTH_SHORT).show() }
+                    runOnUiThread { showHint(getString(R.string.no_channels)) }
                     return@Thread
                 }
                 repository.saveLocalChannels(channels)
@@ -3063,13 +3065,13 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                     try {
                         onChannelsLoaded(channels)
                         hideSettingsPanel()
-                        Toast.makeText(applicationContext, R.string.importing, Toast.LENGTH_SHORT).show()
+                        showHint(getString(R.string.importing))
                     } catch (e: Throwable) {
-                        Toast.makeText(applicationContext, R.string.load_failed, Toast.LENGTH_SHORT).show()
+                        showHint(getString(R.string.load_failed))
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread { Toast.makeText(applicationContext, R.string.load_failed, Toast.LENGTH_SHORT).show() }
+                runOnUiThread { showHint(getString(R.string.load_failed)) }
             }
         }.start()
     }
@@ -3098,6 +3100,43 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             adapter.setSelected(currentChannel?.id)
         } catch (ignored: Throwable) {
         }
+        updateListHeader()
+    }
+
+    /** 刷新列表头部：标题/计数/颜色统一由此写入，所有筛选与加载状态共用。 */
+    private fun updateListHeader() {
+        try {
+            val primary = ContextCompat.getColor(this, R.color.text_primary)
+            val secondary = ContextCompat.getColor(this, R.color.text_secondary)
+            val warnColor = ContextCompat.getColor(this, R.color.warn)
+            val count = adapter.itemCount
+            var title = getString(R.string.channel_list)
+            var sub = ""
+            var titleColor = primary
+            var countColor = secondary
+            when (listLoadState) {
+                ListLoadState.LOADING -> sub = "正在加载…"
+                ListLoadState.OK -> {
+                    if (showFavoritesOnly) title = getString(R.string.favorites_only)
+                    sub = "· $count 个频道"
+                }
+                ListLoadState.CACHED -> {
+                    sub = "加载失败（已用缓存）· $count 个频道"
+                    countColor = warnColor
+                }
+                ListLoadState.ERROR -> {
+                    title = getString(R.string.load_failed_title)
+                    sub = listErrorDetail?.takeIf { it.isNotBlank() } ?: "检查直播源地址或网络"
+                    titleColor = warnColor
+                    countColor = warnColor
+                }
+            }
+            binding.tvStatus.text = title
+            binding.tvStatus.setTextColor(titleColor)
+            binding.tvStatusCount.text = sub
+            binding.tvStatusCount.setTextColor(countColor)
+        } catch (ignored: Throwable) {
+        }
     }
 
     // ---------- 播放 ----------
@@ -3109,6 +3148,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         updateProgramInfo()
         playback.play(channel.sources.ifEmpty { listOf(channel.url) }, channel.name)
         updateNowPlaying()
+        showZapCard(channel)
         hideChannelPanel()
     }
 
@@ -3427,7 +3467,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         if (number == null || number < 1) return
         val target = channelNumberTargets().getOrNull(number - 1)
         if (target == null) {
-            Toast.makeText(applicationContext, "没有 $number 号频道", Toast.LENGTH_SHORT).show()
+            showHint("没有 $number 号频道")
             return
         }
         onChannelClick(target)
@@ -3436,7 +3476,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     private fun toggleFavoriteCurrent() {
         val ch = currentChannel
         if (ch == null) {
-            Toast.makeText(applicationContext, "当前没有正在播放的频道", Toast.LENGTH_SHORT).show()
+            showHint("当前没有正在播放的频道")
             return
         }
         toggleFavorite(ch)
@@ -3446,7 +3486,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     private fun toggleFavoriteFocused() {
         val ch = lastFocusedChannel ?: currentChannel
         if (ch == null) {
-            Toast.makeText(applicationContext, "请先把焦点移到要收藏的频道", Toast.LENGTH_SHORT).show()
+            showHint("请先把焦点移到要收藏的频道")
             return
         }
         toggleFavorite(ch)
@@ -3470,11 +3510,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         }
         updateFavoriteIcon()
         updateFavCount()
-        Toast.makeText(
-            applicationContext,
-            if (added) getString(R.string.favorite_added, ch.name) else getString(R.string.favorite_removed, ch.name),
-            Toast.LENGTH_SHORT
-        ).show()
+        showHint(if (added) getString(R.string.favorite_added, ch.name) else getString(R.string.favorite_removed, ch.name))
     }
 
     /** 只刷新频道行的收藏星标：记住焦点行位置，刷新后原地恢复，避免跳位/丢焦点。 */
@@ -3496,16 +3532,10 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     private fun updateFavoriteIcon() {
         val focused = lastFocusedChannel ?: currentChannel
         val focusedFav = focused?.let { favorites.contains(it.url) } == true
-        // 已收藏：高亮金色 + 不透明；未收藏：灰色半透明
-        binding.btnFavoriteFocused.alpha = if (focusedFav) 1f else 0.45f
-        binding.btnFavoriteFocused.setColorFilter(
-            if (focusedFav) resources.getColor(R.color.accent, theme)
-            else resources.getColor(R.color.text_secondary, theme)
-        )
-        binding.btnFavorites.setTextColor(
-            if (showFavoritesOnly) resources.getColor(R.color.accent, theme)
-            else resources.getColor(R.color.text_secondary, theme)
-        )
+        // 星标/文字颜色与背景全部交给资源状态列表（focus_ring / favorite / accent_soft），
+        // 这里只维护 selected 状态，避免聚焦与已收藏同色导致星标不可见
+        binding.btnFavoriteFocused.isSelected = focusedFav
+        binding.btnFavorites.isSelected = showFavoritesOnly
     }
 
     // ---------- EPG（支持多个地址，全部加载合并） ----------
@@ -3630,18 +3660,10 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                         updateSourceStatus()
                         if (finalState == EpgLoadState.FAILED) {
                             if (!silent) {
-                                Toast.makeText(
-                                    applicationContext,
-                                    "节目指南加载失败" + (if (err != null) "：" + err else ""),
-                                    Toast.LENGTH_LONG
-                                ).show()
+                                showHint("节目指南加载失败" + (if (err != null) "：" + err else ""), long = true)
                             }
                         } else if (finalState == EpgLoadState.READY && totalPrograms > 0 && !silent) {
-                            Toast.makeText(
-                                applicationContext,
-                                "节目指南加载成功（" + totalPrograms + " 条节目）",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            showHint("节目指南加载成功（" + totalPrograms + " 条节目）")
                         }
                     } catch (ignored: Throwable) {
                     }
@@ -3798,13 +3820,91 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         }
     }
 
+    // ---------- 换台信息卡 / 应用内提示 / 播放状态胶囊 ----------
+
+    private fun logoFallbackColor(name: String): Int {
+        val palette = intArrayOf(
+            0xFF3D7BD9.toInt(), 0xFF2E9E8F.toInt(), 0xFFB86BFF.toInt(),
+            0xFFE27D60.toInt(), 0xFF3A9BDC.toInt(), 0xFFC77D48.toInt(),
+            0xFF5B8C5A.toInt(), 0xFF9B6BD6.toInt()
+        )
+        return palette[(name.hashCode() and 0x7fffffff) % palette.size]
+    }
+
+    /** 换台瞬间左下角紧凑信息卡：台标 56×42 + 频道名 + 当前节目，4.5 秒后自动消失 */
+    private fun showZapCard(ch: Channel) {
+        try {
+            val b = binding
+            b.zapChannelName.text = ch.name
+            val now = System.currentTimeMillis()
+            val cur = (epgPrograms[ch.id] ?: emptyList()).firstOrNull { now in it.start until it.end }
+            b.zapProgram.text = cur?.title ?: getString(R.string.no_epg)
+            val firstChar = ch.name.replace(Regex("[^\\w\\u4e00-\\u9fa5]"), "").firstOrNull()?.toString() ?: "?"
+            val logoUrl = ch.logo?.trim().orEmpty()
+            b.zapLogo.tag = logoUrl
+            if (logoUrl.isEmpty()) {
+                b.zapLogoContainer.visibility = View.GONE
+                b.zapLogo.visibility = View.GONE
+                b.zapLogo.setImageDrawable(null)
+                b.zapLogoPlaceholder.visibility = View.GONE
+            } else {
+                b.zapLogoContainer.visibility = View.VISIBLE
+                b.zapLogo.visibility = View.VISIBLE
+                b.zapLogoPlaceholder.visibility = View.GONE
+                b.zapLogo.load(logoUrl) {
+                    crossfade(false)
+                    listener(onError = { _, _ ->
+                        if (b.zapLogo.tag == logoUrl) {
+                            b.zapLogo.visibility = View.GONE
+                            b.zapLogo.setImageDrawable(null)
+                            b.zapLogoPlaceholder.visibility = View.VISIBLE
+                            b.zapLogoPlaceholder.text = firstChar
+                            b.zapLogoPlaceholder.backgroundTintList =
+                                ColorStateList.valueOf(logoFallbackColor(firstChar))
+                        }
+                    })
+                }
+            }
+            b.zapCard.visibility = View.VISIBLE
+            zapHandler.removeCallbacks(zapHideRunnable)
+            zapHandler.postDelayed(zapHideRunnable, 4500L)
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    /** 应用内提示胶囊：统一样式，连续触发只保留最新一条 */
+    private fun showHint(message: CharSequence, long: Boolean = false) {
+        try {
+            val tv = binding.tvHint
+            tv.text = message
+            tv.visibility = View.VISIBLE
+            hintHandler.removeCallbacks(hintHideRunnable)
+            hintHandler.postDelayed(hintHideRunnable, if (long) 3200L else 2000L)
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private fun showPlaybackStatus(message: String) {
+        try {
+            binding.playbackStatus.text = message
+            binding.playbackStatus.visibility = View.VISIBLE
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private fun hidePlaybackStatus() {
+        try {
+            binding.playbackStatus.visibility = View.GONE
+        } catch (ignored: Throwable) {
+        }
+    }
+
     private fun updateNowPlaying() {
         try {
             val ch = currentChannel
             if (ch == null) {
                 binding.tvChannelName.text = getString(R.string.no_channels)
                 binding.tvEpgNow.text = getString(R.string.no_epg)
-                binding.tvEpgNext.text = ""
                 binding.tvChannelMeta.text = ""
                 return
             }
@@ -3837,7 +3937,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 val endStr = formatTime(current.end)
                 val remainingMin = ((current.end - now) / 60000).toInt()
                 val remainingStr = if (remainingMin > 0) "剩余 ${remainingMin} 分钟" else "即将结束"
-                binding.tvEpgNow.text = "正在播放: ${current.title}  [$startStr-$endStr]  $remainingStr"
+                binding.tvEpgNow.text = "${current.title} · $startStr–$endStr · $remainingStr"
                 // 进度条
                 val duration = current.end - current.start
                 if (duration > 0) {
@@ -3851,8 +3951,6 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 binding.tvEpgNow.text = getString(R.string.no_epg)
                 binding.epgProgressBar.visibility = View.GONE
             }
-            binding.tvEpgNext.text =
-                if (next != null) "稍后 ${formatTime(next.start)}-${formatTime(next.end)}  ${next.title}" else ""
             updateFavoriteIcon()
         } catch (ignored: Throwable) {
         }
@@ -3915,6 +4013,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
 
     override fun onPlaybackReady(channelName: String) {
         try {
+            hidePlaybackStatus()
             binding.tvChannelName.text = channelName
             updateNowPlaying()
         } catch (ignored: Throwable) {
@@ -3924,18 +4023,30 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     override fun onPlaybackError(message: String) {
         try {
             val srcCount = playback.sourceCount()
-            binding.tvEpgNow.text =
-                if (srcCount > 1) {
-                    "线路 ${playback.currentSourceIndex() + 1}/$srcCount: $message"
-                } else {
-                    "播放失败: $message"
-                }
+            val safeMsg = message.replace(Regex("https?://\\S+"), "该线路")
+            val text = if (srcCount > 1) {
+                "线路 ${playback.currentSourceIndex() + 1}/$srcCount：$safeMsg"
+            } else {
+                "播放失败：$safeMsg"
+            }
+            showPlaybackStatus(text)
         } catch (ignored: Throwable) {
         }
     }
 
     override fun onPlaybackStateChanged(isPlaying: Boolean) {
         // 直播无播放/暂停按钮，此回调预留
+    }
+
+    override fun onPlaybackBuffering(buffering: Boolean) {
+        try {
+            if (buffering && currentChannel != null) {
+                showPlaybackStatus("正在缓冲…")
+            } else if (!buffering) {
+                hidePlaybackStatus()
+            }
+        } catch (ignored: Throwable) {
+        }
     }
 
     override fun onVideoSizeChanged(width: Int, height: Int) {
@@ -3948,6 +4059,14 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     }
 
     // ---------- 遥控器按键 ----------
+
+    /** 头部向上焦点：源胶囊可见时到胶囊；隐藏（单源）时消费按键并停留在原地。 */
+    private fun focusHeaderUpTarget(): Boolean {
+        if (binding.tvSourceBar.visibility == View.VISIBLE) {
+            binding.tvSourceBar.requestFocus()
+        }
+        return true
+    }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         // 数字选台只接管全屏播放态；面板打开时不拦截，避免干扰搜索框与设置项
@@ -4068,6 +4187,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                     KeyEvent.KEYCODE_BACK -> {
                         hideChannelPanel(); true
                     }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        binding.searchInput.requestFocus(); true
+                    }
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
                     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                         switchToNextSource(); true
@@ -4084,9 +4206,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                     KeyEvent.KEYCODE_BACK -> {
                         hideChannelPanel(); true
                     }
-                    KeyEvent.KEYCODE_DPAD_UP -> {
-                        binding.tvSourceBar.requestFocus(); true
-                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> focusHeaderUpTarget()
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
                         binding.channelList.requestFocus(); true
                     }
@@ -4113,9 +4233,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                     KeyEvent.KEYCODE_BACK -> {
                         hideChannelPanel(); true
                     }
-                    KeyEvent.KEYCODE_DPAD_UP -> {
-                        binding.tvSourceBar.requestFocus(); true
-                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> focusHeaderUpTarget()
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
                         binding.channelList.requestFocus(); true
                     }
@@ -4248,7 +4366,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                     showExitDialog()
                 } else {
                     lastBackPressTime = now
-                    Toast.makeText(applicationContext, "再按一次返回键退出", Toast.LENGTH_SHORT).show()
+                    showHint("再按一次返回键退出")
                 }
                 true
             }
@@ -4335,8 +4453,8 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                     RecyclerView.LayoutParams.MATCH_PARENT,
                     RecyclerView.LayoutParams.WRAP_CONTENT
                 )
-                setPadding(48, 36, 24, 36)
-                setTextColor(0xFFCCCCCC.toInt())
+                setPadding(36, 32, 16, 32)
+                setTextColor(0xFF8FA0BC.toInt())
                 textSize = 16f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -4353,26 +4471,29 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             val group = groups[position]
             holder.tvName.text = group ?: "全部"
             val isSelected = (selected == null && group == null) || selected == group
-            // 选中样式：蓝字（无背景），与焦点亮蓝背景区分
-            holder.tvName.setBackgroundColor(0x00000000)
-            holder.tvName.setTextColor(
-                if (isSelected) 0xFF4C9DFF.toInt() else 0xFFCCCCCC.toInt()
-            )
-            holder.tvName.paint.isFakeBoldText = isSelected
-            // 焦点样式：圆角亮蓝背景 + 白字加粗；焦点移动即切换分组（无需 OK）
-            holder.tvName.onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
+            val ctx = holder.itemView.context
+            val cSelected = androidx.core.content.ContextCompat.getColor(ctx, R.color.accent_soft)
+            val cNormal = androidx.core.content.ContextCompat.getColor(ctx, R.color.text_secondary)
+            val cFocus = android.graphics.Color.WHITE
+            fun applyStyle(focused: Boolean) {
                 if (focused) {
+                    // 焦点：白环 + 白字；焦点移动即切换分组（无需 OK）
                     holder.tvName.setBackgroundResource(R.drawable.bg_item_focused)
-                    holder.tvName.setTextColor(0xFFFFFFFF.toInt())
+                    holder.tvName.setTextColor(cFocus)
                     holder.tvName.paint.isFakeBoldText = true
-                    onGroupFocused(group)
                 } else {
-                    holder.tvName.setBackgroundResource(0)
-                    holder.tvName.setTextColor(
-                        if (isSelected) 0xFF4C9DFF.toInt() else 0xFFCCCCCC.toInt()
+                    // 当前分组：低对比强调填充 + 强调浅蓝文字（无整行蓝底）
+                    holder.tvName.setBackgroundResource(
+                        if (isSelected) R.drawable.bg_group_selected else 0
                     )
+                    holder.tvName.setTextColor(if (isSelected) cSelected else cNormal)
                     holder.tvName.paint.isFakeBoldText = isSelected
                 }
+            }
+            applyStyle(false)
+            holder.tvName.onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
+                applyStyle(focused)
+                if (focused) onGroupFocused(group)
             }
             holder.itemView.setOnClickListener { onGroupClick(group) }
         }

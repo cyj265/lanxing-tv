@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 顶部信息条遮罩：顶部 scrim_80 向下渐隐到透明，高度由内边距控制约 88–96dp -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <gradient
-        android:startColor="#F5111827"
-        android:centerColor="#D9111827"
-        android:endColor="#99111827"
+        android:startColor="@color/scrim_80"
+        android:centerColor="@color/scrim_40"
+        android:endColor="#00111827"
         android:angle="270" />
 </shape>

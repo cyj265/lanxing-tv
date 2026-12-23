@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 分组/导航项焦点：透明浅填充 + 白环 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#4C9DFF" />
-    <corners android:radius="8dp" />
+    <solid android:color="@color/focus_fill" />
+    <corners android:radius="4dp" />
+    <stroke android:width="1.5dp" android:color="@color/focus_ring" />
 </shape>

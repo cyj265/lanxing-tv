@@ -20,4 +20,16 @@
     <color name="splash_text">#E8EDF7</color>
     <color name="splash_text_dim">#7C8AA5</color>
     <color name="splash_accent">#4FC3F7</color>
+    <!-- 遮罩/表面令牌（Phase 0）：同一深蓝灰的 80/60/40/20 透明度分层 -->
+    <color name="scrim_80">#CC111827</color>
+    <color name="scrim_60">#99111827</color>
+    <color name="scrim_40">#66111827</color>
+    <color name="scrim_20">#33111827</color>
+    <color name="scrim_10">#1AFFFFFF</color>
+    <!-- 顶部工具区令牌：焦点=白环，激活=强调色 -->
+    <color name="focus_ring">#F1F3F9</color>
+    <color name="focus_fill">#33FFFFFF</color>
+    <color name="accent_fill">#264C9DFF</color>
+    <color name="favorite">#FFD27A</color>
+    <color name="warn">#FFB86B</color>
 </resources>

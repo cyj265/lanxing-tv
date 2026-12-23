@@ -13,8 +13,8 @@
         android:id="@+id/tvEpgTime"
         android:layout_width="48dp"
         android:layout_height="wrap_content"
-        android:textColor="#8FA0BC"
-        android:textSize="12sp"
+        android:textColor="@color/text_secondary"
+        android:textSize="13sp"
         android:textStyle="bold"
         android:maxLines="1" />
 
@@ -24,8 +24,8 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:layout_marginLeft="8dp"
-        android:textColor="#C8CDD6"
-        android:textSize="12sp"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp"
         android:maxLines="2"
         android:ellipsize="end"
         android:lineSpacingExtra="1dp" />

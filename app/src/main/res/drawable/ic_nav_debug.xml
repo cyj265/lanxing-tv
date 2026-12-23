@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设置导航线性图标：24dp，1.8dp 线宽，圆角端点；着色由 TextView drawableTint 控制 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="@android:color/transparent" android:pathData="M8,8 L16,8 L16,14 A4,4 0 0,1 8,14 Z M12,8 L12,18 M8,11 L4,11 M8,15 L4,16 M16,11 L20,11 M16,15 L20,16" />
+</vector>

@@ -1,5 +1,6 @@
 package com.cyj265.iptvplayer.ui
 
+import android.content.res.ColorStateList
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -29,6 +30,14 @@ class ChannelAdapter(
     companion object {
         private const val TYPE_HEADER = 0
         private const val TYPE_CHANNEL = 1
+        /** 加载失败的台标 URL：进程内缓存，避免每次 bind 重复请求 */
+        private val failedLogos = HashSet<String>()
+        /** 失败兜底色块调色板（按频道名确定性取色） */
+        private val logoColors = intArrayOf(
+            0xFF3D7BD9.toInt(), 0xFF2E9E8F.toInt(), 0xFFB86BFF.toInt(),
+            0xFFE27D60.toInt(), 0xFF3A9BDC.toInt(), 0xFFC77D48.toInt(),
+            0xFF5B8C5A.toInt(), 0xFF9B6BD6.toInt()
+        )
     }
 
     data class Row(val isHeader: Boolean, val group: String = "", val channel: Channel? = null, val index: Int = 0)
@@ -201,52 +210,78 @@ class ChannelAdapter(
             holder.binding.tvIndex.text = row.index.toString()
             holder.binding.tvChannelName.text = ch.name
             holder.binding.tvEpgLine.text = epgNow[ch.id] ?: ch.group
-            val nextText = epgNext[ch.id]
-            if (nextText != null && nextText.isNotEmpty()) {
-                holder.binding.tvEpgNext.visibility = View.VISIBLE
-                holder.binding.tvEpgNext.text = nextText
-            } else {
-                holder.binding.tvEpgNext.visibility = View.GONE
-            }
-            // 频道 Logo：按台标原始比例完整显示（ImageView 的 fitCenter），
-            // 不再裁成圆形——多数台标是矩形/带文字，裁圆会把内容切掉。
-            // 无 Logo 或加载失败时回退首字母圆角占位。
-            // 每次 bind 都显式设定两个 View 的状态，避免 RecyclerView 复用残留。
+            // 台标：48×36dp 无底板；无 URL 直接折叠（GONE），有 URL 加载，失败回退彩色首字块并缓存失败状态
             val firstChar = ch.name.replace(Regex("[^\\w\\u4e00-\\u9fa5]"), "").firstOrNull()?.toString() ?: "?"
-            holder.binding.tvLogoPlaceholder.text = firstChar
-            val logoUrl = ch.logo
-            if (logoUrl.isNotBlank()) {
-                holder.binding.ivChannelLogo.visibility = View.VISIBLE
-                holder.binding.tvLogoPlaceholder.visibility = View.GONE
-                holder.binding.ivChannelLogo.load(logoUrl) {
-                    crossfade(true)
-                    listener(onError = { _, _ ->
-                        // 台标失效很常见（源地址来自用户 M3U），失败一律回退首字母，不留空白
-                        holder.binding.ivChannelLogo.visibility = View.GONE
-                        holder.binding.tvLogoPlaceholder.visibility = View.VISIBLE
-                    })
-                }
+            val logoUrl = ch.logo?.trim().orEmpty()
+            val logoView = holder.binding.ivChannelLogo
+            val placeholder = holder.binding.tvLogoPlaceholder
+            val container = holder.binding.logoContainer
+            logoView.tag = logoUrl
+            if (logoUrl.isEmpty()) {
+                container.visibility = View.GONE
+                logoView.visibility = View.GONE
+                logoView.setImageDrawable(null)
+                placeholder.visibility = View.GONE
             } else {
-                holder.binding.ivChannelLogo.visibility = View.GONE
-                holder.binding.tvLogoPlaceholder.visibility = View.VISIBLE
+                container.visibility = View.VISIBLE
+                if (failedLogos.contains(logoUrl)) {
+                    showLogoFallback(holder, logoUrl, firstChar)
+                } else {
+                    placeholder.visibility = View.GONE
+                    logoView.visibility = View.VISIBLE
+                    logoView.load(logoUrl) {
+                        crossfade(false)
+                        listener(onError = { _, _ ->
+                            // 台标失效很常见（源地址来自用户 M3U），失败回退首字色块并记住不再重试
+                            failedLogos.add(logoUrl)
+                            if (logoView.tag == logoUrl) {
+                                showLogoFallback(holder, logoUrl, firstChar)
+                            }
+                        })
+                    }
+                }
             }
             val isFav = favorites.contains(ch.url)
             holder.binding.ivFavorite.visibility = if (isFav) View.VISIBLE else View.GONE
-            holder.binding.ivFavorite.setColorFilter(
-                if (isFav) ContextCompat.getColor(holder.binding.root.context, R.color.accent) else 0
-            )
-            holder.binding.root.isSelected = ch.id == selectedChannelId
-            // 当前播放频道：蓝字标识（无背景），与焦点亮蓝背景区分
+            val selected = ch.id == selectedChannelId
+            holder.binding.root.isSelected = selected
+            // 当前播放频道：强调浅蓝文字（无整行底色），与白色焦点环区分
             holder.binding.tvChannelName.setTextColor(
-                if (ch.id == selectedChannelId)
-                    ContextCompat.getColor(holder.binding.root.context, R.color.accent)
-                else
-                    ContextCompat.getColor(holder.binding.root.context, R.color.text_primary)
+                ContextCompat.getColor(
+                    holder.binding.root.context,
+                    if (selected) R.color.accent_soft else R.color.text_primary
+                )
+            )
+            holder.binding.tvIndex.setTextColor(
+                ContextCompat.getColor(
+                    holder.binding.root.context,
+                    if (selected) R.color.accent_soft else R.color.text_secondary
+                )
             )
             holder.binding.root.setOnClickListener { onChannelClick(ch) }
-            holder.binding.root.onFocusChangeListener = View.OnFocusChangeListener { v, has ->
+            holder.binding.root.onFocusChangeListener = View.OnFocusChangeListener { _, has ->
                 if (has) onChannelFocused(ch)
             }
+        }
+    }
+
+
+    /** 台标失败兜底：隐藏图片，显示按频道名确定性取色的圆角首字色块 */
+    private fun showLogoFallback(holder: ChannelHolder, logoUrl: String, firstChar: String) {
+        holder.binding.ivChannelLogo.visibility = View.GONE
+        holder.binding.ivChannelLogo.setImageDrawable(null)
+        holder.binding.tvLogoPlaceholder.visibility = View.VISIBLE
+        holder.binding.tvLogoPlaceholder.text = firstChar
+        val color = logoColors[(firstChar.hashCode() and 0x7fffffff) % logoColors.size]
+        holder.binding.tvLogoPlaceholder.backgroundTintList = ColorStateList.valueOf(color)
+    }
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        super.onViewRecycled(holder)
+        if (holder is ChannelHolder) {
+            // 回收时取消图片引用，避免快速滑动错图/内存占用
+            holder.binding.ivChannelLogo.tag = null
+            holder.binding.ivChannelLogo.setImageDrawable(null)
         }
     }
 
