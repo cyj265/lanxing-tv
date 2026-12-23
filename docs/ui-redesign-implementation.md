@@ -1,7 +1,7 @@
 # 揽星TV UI 改造实施记录（Phase 0–4）
 
 > 日期：2026-12-23
-> 基线：`main` @ `v1.16.8-b303`（工作区改动，未升版本、未推送）
+> 基线：`main` @ `v1.16.8-b303`（UI 改造已提交，随 v1.16.9 发布）
 > 验证设备：N1 p230（Android 7.1.2 / SDK 25 / 240dpi，`192.168.10.11:5555`）
 > 截图与备份：`n1-test-1223/`（`new_panel.png`、`new_settings.png`、`new_zap.png`、`new_number.png`、`new_hint.png`、`new_channel_focus.png`、`new_header_focus.png`）
 

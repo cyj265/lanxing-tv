@@ -1,7 +1,7 @@
 # 揽星TV UI 改造执行计划
 
 > 基线：`main` @ `v1.16.8-b303`（2026-12-23）
-> 实施状态：Phase 0–4 已全部实施并在 N1 验证，详见 `docs/ui-redesign-implementation.md`（工作区未提交，未升版）
+> 实施状态：Phase 0–4 已全部实施并在 N1 验证，已随 v1.16.9 发布，详见 `docs/ui-redesign-implementation.md`
 > 范围：仅 UI/交互视觉层，不改播放、源管理、EPG 抓取等业务逻辑。
 > 约束：minSdk 23、低配盒子（N1，Android 7.1.2）优先；不引入新依赖；不使用 RenderEffect / 高斯模糊（API 31+ 且低端机负担大）；所有改造保持遥控器 D-Pad 可操作。
 
