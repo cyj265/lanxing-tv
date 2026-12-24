@@ -162,7 +162,6 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 updateEpgProgressOnly()
                 if (clockTick % 300 == 0 && epgPrograms.isNotEmpty()) {
                     adapter.epgNow = buildEpgNowMap()
-                    adapter.epgNext = buildEpgNextMap()
                     updateProgramInfo()
                 }
                 // 每 5 分钟检查一次节目单是否过期（盒子常年不关机，节目单不能停在开机那一刻）
@@ -567,13 +566,15 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
-                val sw = StringWriter()
-                throwable.printStackTrace(PrintWriter(sw))
-                crashFile().writeText(
-                    "time=" + System.currentTimeMillis() + "\nthread=" + thread.name +
-                        "\n" + sw.toString(),
-                    Charsets.UTF_8
-                )
+                if (RuntimeLog.enabled(this)) {
+                    val sw = StringWriter()
+                    throwable.printStackTrace(PrintWriter(sw))
+                    crashFile().writeText(
+                        "time=" + System.currentTimeMillis() + "\nthread=" + thread.name +
+                            "\n" + sw.toString(),
+                        Charsets.UTF_8
+                    )
+                }
                 // 新崩溃：重置"已提示"标志，下次启动会再次提示
                 getSharedPreferences("settings", MODE_PRIVATE)
                     .edit().putBoolean("crash_prompted", false).apply()
@@ -596,6 +597,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     }
 
     private fun showLastCrashIfAny() {
+        if (!RuntimeLog.enabled(this)) return
         val f = crashFile()
         if (!f.exists()) return
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
@@ -1714,6 +1716,13 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             autoUpdateCheck = isChecked
             getSharedPreferences("settings", MODE_PRIVATE).edit()
                 .putBoolean("auto_update_check", isChecked).apply()
+        }
+
+        // 运行日志开关：关闭后停止写 app.log，已有日志仍可查看/导出/清空
+        binding.switchRuntimeLog.isChecked = RuntimeLog.enabled(this)
+        binding.switchRuntimeLog.setOnCheckedChangeListener { _, checked ->
+            RuntimeLog.setEnabled(this, checked)
+            showHint(getString(if (checked) R.string.runtime_log_enabled_hint else R.string.runtime_log_disabled_hint))
         }
 
         refreshCrashLog()
@@ -3237,19 +3246,10 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         sleepTimerEndTime = 0
     }
 
-    /** 启动日志：写入 app.log 便于定位启动/播放问题 */
+    /** 启动日志：写入 app.log 便于定位启动/播放问题；受运行日志开关控制 */
     private fun logStartup(msg: String) {
-        try {
-            val file = crashFile()
-            // 日志大小限制：超过 500KB 自动清空，避免长期使用占用过多存储空间
-            if (file.exists() && file.length() > 500 * 1024) {
-                file.delete()
-            }
-            val timestamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.getDefault()).format(java.util.Date())
-            // 追加写入：启动时该方法会连续调用多次，原来的 readText + writeText
-            // 每次都全量重写整个日志（上限 500KB），在启动主线程上是无谓的 IO 负担。
-            file.appendText("\n[$timestamp][Startup] $msg", Charsets.UTF_8)
-        } catch (ignored: Exception) {}
+        val timestamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.getDefault()).format(java.util.Date())
+        RuntimeLog.append(this, "\n[$timestamp][Startup] $msg")
     }
 
     /**
@@ -3260,18 +3260,11 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         try {
             Log.w("LanXingTV-Update", where, e)
         } catch (ignored: Throwable) {}
-        try {
-            val file = crashFile()
-            if (file.exists() && file.length() > 500 * 1024) file.delete()
-            val timestamp = java.text.SimpleDateFormat(
-                "yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.getDefault()
-            ).format(java.util.Date())
-            val detail = (e?.javaClass?.simpleName ?: "-") + ": " + (e?.message ?: "-")
-            file.appendText(
-                "${System.lineSeparator()}[$timestamp][Update] $where: $detail",
-                Charsets.UTF_8
-            )
-        } catch (ignored: Throwable) {}
+        val timestamp = java.text.SimpleDateFormat(
+            "yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.getDefault()
+        ).format(java.util.Date())
+        val detail = (e?.javaClass?.simpleName ?: "-") + ": " + (e?.message ?: "-")
+        RuntimeLog.append(this, "${System.lineSeparator()}[$timestamp][Update] $where: $detail")
     }
 
     private fun resumeLastChannel() {
@@ -3607,7 +3600,6 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                                 epgLoadState = EpgLoadState.READY
                                 updateNowPlaying()
                                 adapter.epgNow = buildEpgNowMap()
-                                adapter.epgNext = buildEpgNextMap()
                                 updateProgramInfo()
                             } catch (ignored: Throwable) {
                             }
@@ -3655,7 +3647,6 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                         epgLoadState = finalState
                         updateNowPlaying()
                         adapter.epgNow = buildEpgNowMap()
-                        adapter.epgNext = buildEpgNextMap()
                         updateProgramInfo()
                         updateSourceStatus()
                         if (finalState == EpgLoadState.FAILED) {
@@ -3742,22 +3733,6 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 val startStr = epgTimeFmt.format(java.util.Date(cur.start))
                 val endStr = epgTimeFmt.format(java.util.Date(cur.end))
                 map[ch.id] = "▶ ${cur.title}  [$startStr-$endStr]"
-            }
-        }
-        return map
-    }
-
-    /** 构建每个频道的下一个节目文本：channelId -> "下一个：xxx [HH:mm-HH:mm]" */
-    private fun buildEpgNextMap(): Map<String, String> {
-        val now = System.currentTimeMillis()
-        val map = HashMap<String, String>()
-        for (ch in allChannels) {
-            val programs = epgPrograms[ch.id] ?: continue
-            val next = programs.firstOrNull { it.start >= now }
-            if (next != null) {
-                val startStr = epgTimeFmt.format(java.util.Date(next.start))
-                val endStr = epgTimeFmt.format(java.util.Date(next.end))
-                map[ch.id] = "◷ ${next.title}  [$startStr-$endStr]"
             }
         }
         return map
@@ -3872,8 +3847,12 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         }
     }
 
-    /** 应用内提示胶囊：统一样式，连续触发只保留最新一条 */
+    /** 应用内提示胶囊：统一样式，连续触发只保留最新一条；兼容原 Toast 的子线程调用 */
     private fun showHint(message: CharSequence, long: Boolean = false) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            hintHandler.post { showHint(message, long) }
+            return
+        }
         try {
             val tv = binding.tvHint
             tv.text = message
@@ -4399,6 +4378,8 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         previewHandler.removeCallbacksAndMessages(null)
         surfaceResumeHandler.removeCallbacksAndMessages(null)
         sleepTimerHandler.removeCallbacksAndMessages(null)
+        zapHandler.removeCallbacksAndMessages(null)
+        hintHandler.removeCallbacksAndMessages(null)
         try {
             remoteServer?.stop()
         } catch (ignored: Exception) {

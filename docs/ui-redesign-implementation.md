@@ -3,7 +3,7 @@
 > 日期：2026-12-23
 > 基线：`main` @ `v1.16.8-b303`（UI 改造已提交，随 v1.16.9 发布）
 > 验证设备：N1 p230（Android 7.1.2 / SDK 25 / 240dpi，`192.168.10.11:5555`）
-> 截图与备份：`n1-test-1223/`（`new_panel.png`、`new_settings.png`、`new_zap.png`、`new_number.png`、`new_hint.png`、`new_channel_focus.png`、`new_header_focus.png`）
+> 截图与备份：`n1-test-1223/`（`new_panel.png`、`new_settings.png`、`new_zap.png`、`new_number.png`、`new_hint.png`、`new_channel_focus.png`、`new_header_focus.png`；发版后 `v304_home.png`、`v304_panel.png`、`v304_stall.png`、`v304_error.png`、`v304_recovered.png`）
 
 ## 一、逐项处理结果
 
@@ -66,5 +66,14 @@
 ## 三、未包含项（按计划说明）
 
 - Phase 5 可选演进（EPG 时间轴、多画面、OLED 主题、设置搜索）按计划不实施。
-- 版本号未升、未提交推送；按既有约定需用户确认后升版发版（`changelog.md` 首段需匹配新 `versionName`）。
-- 播放状态胶囊的断流/重试场景依赖真实网络异常，本轮仅完成代码路径与缓冲状态回调接入，未在 N1 上制造断流做截图验证。
+- UI 改造 Phase 0–4 已随 `v1.16.9-b304` 发布并在 N1 覆盖安装验证（`v304_home.png`、`v304_panel.png`）。
+
+## 四、发版后补测与收尾（2026-12-24）
+
+- 播放状态胶囊实机断流验证：N1 上 `iptables -A OUTPUT -p tcp --dport 80 -j DROP` 制造断流 → 0–20s 显示「正在缓冲…」（`v304_stall.png`），约 30s 显示「线路 1/6：播放中断（线路 1），请手动换线路或重新打开」（`v304_error.png`，无 URL 泄露、含原因与下一步）；恢复网络后按右键换线路成功起播，胶囊随 `onPlaybackReady` 隐藏（`v304_recovered.png`）。测试规则已撤销。
+- 代码审查后补做 4 项收尾修复，随 `v1.16.10` 发布（本地 `assembleDebug` 通过）：
+  1. `bg_channel_card.xml` 增加 `state_focused + state_selected` 叠加态，使「当前播放频道获得焦点」时白环与左侧 3dp 强调色条同时存在，与状态语义规范一致；
+  2. `MainActivity.showHint()` 增加主线程转发，消除原 Toast 批量替换后潜在的子线程调用静默丢提示问题；
+  3. `MainActivity.onDestroy()` 补 `zapHandler`/`hintHandler` 回调清理；
+  4. 删除频道行已无第三行的 `ChannelAdapter.epgNext` 与 `buildEpgNextMap()` 死代码，减少 EPG 加载时的全量 `notifyItemRangeChanged`。
+- 新增「运行日志」开关：设置 → 调试区标题行右侧 `switchRuntimeLog`（默认开启），统一由 `RuntimeLog.kt` 控制 `settings/runtime_log_enabled`。关闭后启动、崩溃、播放错误、播放停滞快照、开机广播、更新链路全部停止写入 `app.log`；已有日志保留，仍可查看、导出与清空。

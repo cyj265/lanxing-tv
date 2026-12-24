@@ -335,16 +335,10 @@ class BootReceiver : BroadcastReceiver() {
             }
         }
 
-        /** 追加一行到 app.log，单行很小，开机只写一次；失败不影响功能。 */
+        /** 追加一行到 app.log，单行很小，开机只写一次；受运行日志开关控制，失败不影响功能。 */
         fun log(context: Context, message: String) {
-            try {
-                val line = "[${SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date())}] [boot] $message\n"
-                val file = File(context.filesDir, "app.log")
-                synchronized(BootReceiver::class.java) {
-                    file.appendText(line, Charsets.UTF_8)
-                }
-            } catch (ignored: Throwable) {
-            }
+            val line = "[${SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date())}] [boot] $message\n"
+            RuntimeLog.append(context, line)
         }
 
         private fun prefs(context: Context): SharedPreferences =

@@ -1,4 +1,5 @@
 package com.cyj265.iptvplayer.player
+import com.cyj265.iptvplayer.RuntimeLog
 import android.app.ActivityManager
 import android.content.Context
 import android.net.ConnectivityManager
@@ -622,6 +623,7 @@ class PlaybackManager(
 
     /** 卡死时写一份现场快照到 app.log（非 PlaybackException，writeCrashLog 不适用） */
     private fun writeStallLog(pos: Long) {
+        if (!RuntimeLog.enabled(context)) return
         try {
             val p = player ?: return
             val sb = StringBuilder()
@@ -648,9 +650,7 @@ class PlaybackManager(
             }
             sb.append("[Action] ").append(if (stallRecoveryCount < stallMaxRecovery) "retry current source" else "switch line")
                 .append("\n========== 结束 ==========\n")
-            val logFile = File(context.filesDir, "app.log")
-            if (logFile.exists() && logFile.length() > 500 * 1024) logFile.delete()
-            logFile.appendText(sb.toString())
+            RuntimeLog.append(context, sb.toString())
         } catch (ignored: Exception) {
         }
     }
@@ -763,6 +763,7 @@ class PlaybackManager(
      * 便于真机定位解码/渲染/网络问题。
      */
     private fun writeCrashLog(error: PlaybackException) {
+        if (!RuntimeLog.enabled(context)) return
         try {
             val sb = StringBuilder()
             sb.append("\n========== 播放错误 ").append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())).append(" ==========\n")
@@ -836,12 +837,7 @@ class PlaybackManager(
             error.printStackTrace(PrintWriter(sw))
             sb.append("[Stack]\n").append(sw.toString()).append("\n")
             sb.append("========== 结束 ==========\n")
-            // 日志大小限制：超过 500KB 自动清空，避免长期使用占用过多存储空间
-            val logFile = java.io.File(context.filesDir, "app.log")
-            if (logFile.exists() && logFile.length() > 500 * 1024) {
-                logFile.delete()
-            }
-            logFile.appendText(sb.toString())
+            RuntimeLog.append(context, sb.toString())
         } catch (ignored: Exception) {}
     }
 

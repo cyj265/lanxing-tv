@@ -1,6 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 频道行：默认透明；焦点=白环 + 浅色填充；当前播放=左侧 3dp 强调色条 -->
+<!-- 频道行：默认透明；焦点=白环 + 浅色填充；当前播放=左侧 3dp 强调色条；两者正交可叠加 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 焦点 + 当前播放：白环与左侧强调色条同时存在，与状态语义规范一致 -->
+    <item android:state_focused="true" android:state_selected="true">
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/focus_fill" />
+                    <corners android:radius="4dp" />
+                    <stroke android:width="1.5dp" android:color="@color/focus_ring" />
+                </shape>
+            </item>
+            <item android:width="3dp" android:gravity="left">
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/accent" />
+                    <corners android:radius="2dp" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
     <item android:state_focused="true">
         <shape android:shape="rectangle">
             <solid android:color="@color/focus_fill" />

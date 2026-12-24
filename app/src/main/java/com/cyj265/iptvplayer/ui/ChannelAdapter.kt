@@ -65,14 +65,6 @@ class ChannelAdapter(
             if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
         }
 
-    /** 下一个 EPG 节目文本：channelId -> "◷ xxx [HH:mm-HH:mm]"（用于频道项第三行） */
-    var epgNext: Map<String, String> = emptyMap()
-        set(value) {
-            if (field == value) return
-            field = value
-            if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
-        }
-
     var favorites: Set<String> = emptySet()
         set(value) {
             if (field == value) return
