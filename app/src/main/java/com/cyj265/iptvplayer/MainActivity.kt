@@ -1719,6 +1719,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         }
 
         // 运行日志开关：关闭后停止写 app.log，已有日志仍可查看/导出/清空
+        // 显式焦点链：导航列右键直达开关，避免默认焦点落到「清空运行日志」造成误触
+        binding.navDebug.nextFocusRightId = R.id.switchRuntimeLog
+        binding.switchRuntimeLog.nextFocusDownId = R.id.btnClearCrashLog
         binding.switchRuntimeLog.isChecked = RuntimeLog.enabled(this)
         binding.switchRuntimeLog.setOnCheckedChangeListener { _, checked ->
             RuntimeLog.setEnabled(this, checked)

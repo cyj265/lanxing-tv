@@ -76,4 +76,4 @@
   2. `MainActivity.showHint()` 增加主线程转发，消除原 Toast 批量替换后潜在的子线程调用静默丢提示问题；
   3. `MainActivity.onDestroy()` 补 `zapHandler`/`hintHandler` 回调清理；
   4. 删除频道行已无第三行的 `ChannelAdapter.epgNext` 与 `buildEpgNextMap()` 死代码，减少 EPG 加载时的全量 `notifyItemRangeChanged`。
-- 新增「运行日志」开关：设置 → 调试区标题行右侧 `switchRuntimeLog`（默认开启），统一由 `RuntimeLog.kt` 控制 `settings/runtime_log_enabled`。关闭后启动、崩溃、播放错误、播放停滞快照、开机广播、更新链路全部停止写入 `app.log`；已有日志保留，仍可查看、导出与清空。
+- 新增「运行日志」开关：设置 → 调试区标题行右侧 `switchRuntimeLog`（默认开启），统一由 `RuntimeLog.kt` 控制 `settings/runtime_log_enabled`。关闭后启动、崩溃、播放错误、播放停滞快照、开机广播、更新链路全部停止写入 `app.log`；已有日志保留，仍可查看、导出与清空。N1 实测：关闭后重启 `app.log` 保持 4289 B 不变，重新开启后重启增至 4611 B。显式焦点链 `navDebug → switchRuntimeLog → btnClearCrashLog`，避免右键进入调试区误触「清空运行日志」。
